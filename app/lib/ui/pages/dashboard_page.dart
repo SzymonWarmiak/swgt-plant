@@ -1,0 +1,510 @@
+import 'package:flutter/material.dart';
+
+import '../../models/weather_reading.dart';
+import '../app_theme.dart';
+import '../widgets/line_chart.dart';
+
+class DashboardPage extends StatelessWidget {
+  const DashboardPage({
+    super.key,
+    required this.readings,
+    required this.deviceName,
+    required this.deviceId,
+    required this.onRefresh,
+    required this.darkMode,
+    required this.onThemeChanged,
+  });
+
+  final List<WeatherReading> readings;
+  final String deviceName;
+  final String deviceId;
+  final Future<void> Function() onRefresh;
+  final bool darkMode;
+  final ValueChanged<bool> onThemeChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (readings.isEmpty) {
+      return const Center(child: Text('Brak pomiarów do wyświetlenia.'));
+    }
+
+    final latest = readings.last;
+    final previous = readings.length > 1 ? readings[readings.length - 2] : null;
+    return RefreshIndicator(
+      color: AppColors.green,
+      onRefresh: onRefresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+            sliver: SliverList.list(
+              children: [
+                _Header(
+                  onRefresh: onRefresh,
+                  darkMode: darkMode,
+                  onThemeChanged: onThemeChanged,
+                ),
+                const SizedBox(height: 22),
+                _HeroCard(reading: latest),
+                if (latest.waterLevelOk == false) ...[
+                  const SizedBox(height: 14),
+                  const _WaterWarning(),
+                ],
+                const SizedBox(height: 18),
+                _ResponsiveCards(
+                  cards: [
+                    _MetricCard(
+                      label: 'Wilgotność powietrza',
+                      value: '${latest.humidity.toStringAsFixed(0)}%',
+                      helper: _humidityLabel(latest.humidity),
+                      icon: Icons.water_drop_rounded,
+                      color: AppColors.blue,
+                      values: readings.map((e) => e.humidity).toList(),
+                    ),
+                    _MetricCard(
+                      label: 'Ciśnienie',
+                      value: latest.pressure.toStringAsFixed(0),
+                      unit: 'hPa',
+                      helper: _pressureLabel(latest, previous),
+                      icon: Icons.speed_rounded,
+                      color: AppColors.amber,
+                      values: readings.map((e) => e.pressure).toList(),
+                    ),
+                  ],
+                ),
+                if (latest.soilMoisture1 != null ||
+                    latest.soilMoisture2 != null) ...[
+                  const SizedBox(height: 18),
+                  Text(
+                    'Wilgotność gleby',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 12),
+                  _ResponsiveCards(
+                    cards: [
+                      if (latest.soilMoisture1 != null)
+                        _MetricCard(
+                          label: 'Czujnik gleby 1',
+                          value: '${latest.soilMoisture1!.toStringAsFixed(0)}%',
+                          helper: _soilLabel(latest.soilMoisture1!),
+                          icon: Icons.grass_rounded,
+                          color: AppColors.green,
+                          values: readings
+                              .map((e) => e.soilMoisture1)
+                              .whereType<double>()
+                              .toList(),
+                        ),
+                      if (latest.soilMoisture2 != null)
+                        _MetricCard(
+                          label: 'Czujnik gleby 2',
+                          value: '${latest.soilMoisture2!.toStringAsFixed(0)}%',
+                          helper: _soilLabel(latest.soilMoisture2!),
+                          icon: Icons.grass_rounded,
+                          color: AppColors.green,
+                          values: readings
+                              .map((e) => e.soilMoisture2)
+                              .whereType<double>()
+                              .toList(),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 18),
+                _StatusCard(
+                  reading: latest,
+                  deviceName: deviceName,
+                  deviceId: deviceId,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.onRefresh,
+    required this.darkMode,
+    required this.onThemeChanged,
+  });
+
+  final Future<void> Function() onRefresh;
+  final bool darkMode;
+  final ValueChanged<bool> onThemeChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Dzień dobry!',
+                style: Theme.of(context).textTheme.headlineLarge,
+              ),
+              const SizedBox(height: 4),
+              const Text('Oto warunki wokół Twojej stacji.'),
+            ],
+          ),
+        ),
+        IconButton.filledTonal(
+          onPressed: () => onThemeChanged(!darkMode),
+          tooltip: darkMode ? 'Włącz jasny motyw' : 'Włącz ciemny motyw',
+          icon: Icon(
+            darkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.filledTonal(
+          onPressed: onRefresh,
+          tooltip: 'Odśwież dane',
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+      ],
+    );
+  }
+}
+
+class _HeroCard extends StatelessWidget {
+  const _HeroCard({required this.reading});
+
+  final WeatherReading reading;
+
+  @override
+  Widget build(BuildContext context) {
+    final online =
+        DateTime.now().difference(reading.recordedAt) <=
+        const Duration(minutes: 45);
+    return Container(
+      height: 260,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(30),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: online
+              ? const [Color(0xFF2E8068), Color(0xFF174C3E)]
+              : const [Color(0xFF687A74), Color(0xFF35433E)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.greenDark.withValues(alpha: 0.18),
+            blurRadius: 30,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          const Positioned(
+            right: -18,
+            top: -22,
+            child: Icon(Icons.eco_rounded, size: 160, color: Color(0x1AFFFFFF)),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: online
+                          ? const Color(0xFF8FE2AF)
+                          : Colors.orangeAccent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    online ? 'STACJA ONLINE' : 'STACJA OFFLINE',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              const Text(
+                'Temperatura',
+                style: TextStyle(color: Colors.white70),
+              ),
+              Text(
+                '${reading.temperature.toStringAsFixed(1)}°',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 66,
+                  height: 1,
+                  fontWeight: FontWeight.w300,
+                  letterSpacing: -3,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.schedule_rounded,
+                    size: 17,
+                    color: Colors.white70,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Ostatni pomiar: ${_dateTime(reading.recordedAt)}',
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ResponsiveCards extends StatelessWidget {
+  const _ResponsiveCards({required this.cards});
+
+  final List<Widget> cards;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 620;
+        if (wide && cards.length > 1) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var index = 0; index < cards.length; index++) ...[
+                if (index > 0) const SizedBox(width: 14),
+                Expanded(child: cards[index]),
+              ],
+            ],
+          );
+        }
+        return Column(
+          children: [
+            for (var index = 0; index < cards.length; index++) ...[
+              if (index > 0) const SizedBox(height: 14),
+              cards[index],
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _MetricCard extends StatelessWidget {
+  const _MetricCard({
+    required this.label,
+    required this.value,
+    required this.helper,
+    required this.icon,
+    required this.color,
+    required this.values,
+    this.unit,
+  });
+
+  final String label;
+  final String value;
+  final String? unit;
+  final String helper;
+  final IconData icon;
+  final Color color;
+  final List<double> values;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(icon, color: color, size: 21),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontSize: 32,
+                    height: 1,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1,
+                  ),
+                ),
+                if (unit != null) ...[
+                  const SizedBox(width: 5),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(unit!),
+                  ),
+                ],
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.mint,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    helper,
+                    style: const TextStyle(
+                      color: AppColors.greenDark,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            LineChart(values: values, color: color, height: 58),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WaterWarning extends StatelessWidget {
+  const _WaterWarning();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: Theme.of(context).colorScheme.errorContainer,
+      child: ListTile(
+        leading: Icon(
+          Icons.water_drop_outlined,
+          color: Theme.of(context).colorScheme.error,
+        ),
+        title: const Text(
+          'Brak wody w zbiorniku',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: const Text('Uzupełnij wodę przed uruchomieniem pompki.'),
+      ),
+    );
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({
+    required this.reading,
+    required this.deviceName,
+    required this.deviceId,
+  });
+
+  final WeatherReading reading;
+  final String deviceName;
+  final String deviceId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          children: [
+            const CircleAvatar(
+              radius: 24,
+              backgroundColor: AppColors.mint,
+              child: Icon(Icons.sensors_rounded, color: AppColors.green),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$deviceName · $deviceId',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(_nextMeasurementLabel(reading.recordedAt)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _humidityLabel(double humidity) {
+  if (humidity < 40) return 'Za sucho';
+  if (humidity <= 60) return 'Komfortowo';
+  return 'Wilgotno';
+}
+
+String _soilLabel(double moisture) {
+  if (moisture < 30) return 'Sucha';
+  if (moisture < 70) return 'Odpowiednia';
+  return 'Mokra';
+}
+
+String _pressureLabel(WeatherReading latest, WeatherReading? previous) {
+  if (previous == null) return 'Pierwszy odczyt';
+  final difference = latest.pressure - previous.pressure;
+  if (difference.abs() < 0.5) return 'Stabilne';
+  return difference > 0 ? 'Rośnie' : 'Spada';
+}
+
+String _nextMeasurementLabel(DateTime lastMeasurement) {
+  final remaining = lastMeasurement
+      .add(const Duration(minutes: 30))
+      .difference(DateTime.now());
+  if (remaining.isNegative) return 'Oczekiwanie na kolejny pomiar';
+  if (remaining.inMinutes < 1) return 'Następny pomiar za mniej niż minutę';
+  return 'Następny pomiar za około ${remaining.inMinutes} min';
+}
+
+String _dateTime(DateTime value) {
+  final day = value.day.toString().padLeft(2, '0');
+  final month = value.month.toString().padLeft(2, '0');
+  final hour = value.hour.toString().padLeft(2, '0');
+  final minute = value.minute.toString().padLeft(2, '0');
+  return '$day.$month, $hour:$minute';
+}

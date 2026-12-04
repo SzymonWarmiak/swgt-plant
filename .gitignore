@@ -1,0 +1,12 @@
+.pio
+.vscode
+include/config.h
+**/.DS_Store
+**/Thumbs.db
+.idea
+*.code-workspace
+compile_commands.json
+pcb/**/History/
+pcb/**/Project Logs*/
+pcb/**/__Previews/
+*.PrjPcbStructure

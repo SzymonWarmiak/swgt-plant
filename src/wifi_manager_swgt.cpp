@@ -1,0 +1,116 @@
+#include "wifi_manager_swgt.h"
+#include "pins.h"
+#include "button_led.h"
+#include <WiFi.h>
+#include <Preferences.h>
+#include <Ticker.h>
+#include <esp_mac.h>
+#include <stdio.h>
+
+static const char* WIFI_PREFS_NS = "swgt_wifi";
+static Ticker wifiBlinker;
+
+static void wifiTick() {
+    toggleLed();
+}
+
+String getDeviceId() {
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    char buf[16];
+    snprintf(buf, sizeof(buf), "SWGT-%02X%02X", mac[4], mac[5]);
+    return String(buf);
+}
+
+bool hasSavedWiFi() {
+    Preferences prefs;
+    if (!prefs.begin(WIFI_PREFS_NS, true)) {
+        return false;
+    }
+    String ssid = prefs.getString("ssid", "");
+    prefs.end();
+    return ssid.length() > 0;
+}
+
+bool loadWiFi(String& ssid, String& pass) {
+    Preferences prefs;
+    if (!prefs.begin(WIFI_PREFS_NS, true)) {
+        return false;
+    }
+    ssid = prefs.getString("ssid", "");
+    pass = prefs.getString("pass", "");
+    prefs.end();
+    return ssid.length() > 0;
+}
+
+void saveWiFi(const String& ssid, const String& pass) {
+    Preferences prefs;
+    if (prefs.begin(WIFI_PREFS_NS, false)) {
+        prefs.putString("ssid", ssid);
+        prefs.putString("pass", pass);
+        prefs.end();
+    }
+}
+
+void clearWiFi() {
+    Preferences prefs;
+    if (prefs.begin(WIFI_PREFS_NS, false)) {
+        prefs.clear();
+        prefs.end();
+    }
+}
+
+bool connectWiFiOnce(const String& ssid, const String& pass, unsigned long timeoutMs) {
+    wifiBlinker.attach(0.1, wifiTick);
+
+    WiFi.mode(WIFI_STA);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+    WiFi.disconnect(false);
+    delay(100);
+
+    Serial.printf("WiFi: Łączenie z %s...\n", ssid.c_str());
+    WiFi.begin(ssid.c_str(), pass.c_str());
+
+    unsigned long startMs = millis();
+    while (WiFi.status() != WL_CONNECTED && (millis() - startMs < timeoutMs)) {
+        delay(200);
+    }
+
+    wifiBlinker.detach();
+
+    if (WiFi.status() != WL_CONNECTED) {
+        setLed(false);
+        return false;
+    }
+
+    Serial.printf("WiFi: Połączono (%s)\n", WiFi.localIP().toString().c_str());
+    setLed(true);
+    return true;
+}
+
+bool reconnectSavedWiFiWithRetries(int maxRetries) {
+    String ssid;
+    String pass;
+    if (!loadWiFi(ssid, pass)) {
+        return false;
+    }
+
+    for (int attempt = 1; attempt <= maxRetries; attempt++) {
+        Serial.printf("WiFi: Próba %d/%d...\n", attempt, maxRetries);
+        if (connectWiFiOnce(ssid, pass, WIFI_CONNECT_TIMEOUT_MS)) {
+            return true;
+        }
+        disconnectWiFi();
+        if (attempt < maxRetries) {
+            delay(WIFI_RETRY_DELAY_MS);
+        }
+    }
+
+    Serial.println("WiFi: Wszystkie próby połączenia nieudane.");
+    return false;
+}
+
+void disconnectWiFi() {
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+}

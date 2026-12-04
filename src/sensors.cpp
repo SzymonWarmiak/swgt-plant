@@ -1,0 +1,101 @@
+#include "sensors.h"
+#include "pins.h"
+#include <Wire.h>
+#include <Adafruit_BMP280.h>
+#include <DHT.h>
+
+#define DHTTYPE DHT11
+
+static Adafruit_BMP280 bmp;
+static DHT dht(PIN_DHT, DHTTYPE);
+static bool bmpReady = false;
+
+#if ENABLE_SOIL_SENSORS
+static float readSoilPercent(int pin) {
+    long sum = 0;
+    for (int i = 0; i < 8; i++) {
+        sum += analogRead(pin);
+        delay(10);
+    }
+    int raw = (int)(sum / 8);
+    float percent = 100.0f * (float)(SOIL_ADC_DRY - raw) / (float)(SOIL_ADC_DRY - SOIL_ADC_WET);
+    if (percent < 0.0f) return 0.0f;
+    if (percent > 100.0f) return 100.0f;
+    return percent;
+}
+#endif
+
+bool initSensors() {
+    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+    dht.begin();
+
+#if ENABLE_SOIL_SENSORS
+    analogReadResolution(12);
+    pinMode(PIN_SOIL_1, INPUT);
+    pinMode(PIN_SOIL_2, INPUT);
+#endif
+
+#if ENABLE_WATER_LEVEL_SENSOR
+    pinMode(PIN_WATER_LEVEL, INPUT_PULLUP);
+#endif
+
+    bmpReady = bmp.begin(0x76);
+    if (!bmpReady) {
+        return false;
+    }
+
+    bmp.setSampling(Adafruit_BMP280::MODE_NORMAL,
+                    Adafruit_BMP280::SAMPLING_X2,
+                    Adafruit_BMP280::SAMPLING_X16,
+                    Adafruit_BMP280::FILTER_X16,
+                    Adafruit_BMP280::STANDBY_MS_500);
+    return true;
+}
+
+SensorData readAllSensors() {
+    SensorData data;
+    data.temperature = NAN;
+    data.pressure = NAN;
+    data.humidity = NAN;
+    data.hasSoil1 = false;
+    data.soilMoisture1 = 0.0f;
+    data.hasSoil2 = false;
+    data.soilMoisture2 = 0.0f;
+    data.hasWaterLevel = false;
+    data.waterLevelOk = true;
+    data.isValid = false;
+
+    if (bmpReady) {
+        data.temperature = bmp.readTemperature();
+        data.pressure = bmp.readPressure() / 100.0f;
+    }
+
+    for (int attempt = 0; attempt < 3; attempt++) {
+        data.humidity = dht.readHumidity();
+        if (!isnan(data.humidity)) {
+            break;
+        }
+        if (attempt < 2) {
+            delay(2000);
+        }
+    }
+
+#if ENABLE_SOIL_SENSORS
+    data.hasSoil1 = true;
+    data.soilMoisture1 = readSoilPercent(PIN_SOIL_1);
+    data.hasSoil2 = true;
+    data.soilMoisture2 = readSoilPercent(PIN_SOIL_2);
+#endif
+
+#if ENABLE_WATER_LEVEL_SENSOR
+    data.hasWaterLevel = true;
+    data.waterLevelOk = (digitalRead(PIN_WATER_LEVEL) == LOW);
+#endif
+
+    bool tempOk = !isnan(data.temperature) && data.temperature > -40.0f && data.temperature < 85.0f;
+    bool presOk = !isnan(data.pressure) && data.pressure > 300.0f && data.pressure < 1200.0f;
+    bool humOk = !isnan(data.humidity) && data.humidity >= 0.0f && data.humidity <= 100.0f;
+
+    data.isValid = bmpReady && tempOk && presOk && humOk;
+    return data;
+}
