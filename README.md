@@ -1,4 +1,4 @@
-# SWGT Plant — ESP32-C3 Smart Plant Monitoring & Watering System
+# SWGT Plant - ESP32-C3 Smart Plant Monitoring & Watering System
 
 System monitorowania parametrów środowiskowych i automatycznego podlewania roślin oparty na **ESP32-C3 SuperMini**, bazie **Supabase (PostgreSQL)**, aplikacji mobilnej **Flutter (Android + Chrome Web Bluetooth)** oraz projekcie PCB w **Altium Designer**.
 
@@ -6,20 +6,20 @@ System monitorowania parametrów środowiskowych i automatycznego podlewania ro�
 
 Firmware mikrokontrolera (`src/`) działa jako deterministyczna maszyna stanów (FSM) w pętli Deep Sleep:
 
-1. **Wybudzenie z timera (co 30 min)** — łączenie z zapamiętaną siecią Wi-Fi (3 próby), odczyt czujników, synchronizacja z Supabase (`measurements` + `devices`), ewentualne uruchomienie pompki oraz powrót do Deep Sleep.
+1. **Wybudzenie z timera (co 30 min)** - łączenie z zapamiętaną siecią Wi-Fi (3 próby), odczyt czujników, synchronizacja z Supabase (`measurements` + `devices`), ewentualne uruchomienie pompki oraz powrót do Deep Sleep.
 2. **Wybudzenie przyciskiem (`GPIO 3`)**:
-   - **Krótkie naciśnięcie** — natychmiastowy cykl pomiaru i synchronizacji.
-   - **Przytrzymanie 3–9 s** — tryb parowania **Bluetooth Low Energy (BLE)** (`SWGT-XXXX`, max 5 prób połączenia z Wi-Fi).
-   - **Przytrzymanie ≥ 10 s** — Factory Reset (czyszczenie zapamiętanego Wi-Fi z NVS i uruchomienie trybu parowania BLE).
+   - **Krótkie naciśnięcie** - natychmiastowy cykl pomiaru i synchronizacji.
+   - **Przytrzymanie 3–9 s** - tryb parowania **Bluetooth Low Energy (BLE)** (`SWGT-XXXX`, max 5 prób połączenia z Wi-Fi).
+   - **Przytrzymanie ≥ 10 s** - Factory Reset (czyszczenie zapamiętanego Wi-Fi z NVS i uruchomienie trybu parowania BLE).
 
 ## Struktura repozytorium
 
-- `include/pins.h` — mapa pinów i stałe czasowe ESP32-C3.
-- `src/` — modularny firmware ESP32-C3 (`main`, `ble_provisioning`, `wifi_manager_swgt`, `sensors`, `supabase_client`, `irrigation`, `button_led`, `power_manager`).
-- `supabase/schema.sql` — schemat tabel `measurements` i `devices` (z kolumną `share_code`) oraz polityki RLS.
-- `app/` — aplikacja Flutter: parowanie BLE (Android + Chrome), dołączanie tajnym kodem dostępu (`XXXX-XXXX`), wykresy historii, harmonogram podlewania, powiadomienia systemowe, synchronizacja w tle (`workmanager`) i natywny widżet ekranu głównego Androida.
-- `pcb/PlantWatering_PCB/` — projekt schematu i płytki PCB (Altium Designer).
-- `tools/program_esp.sh` — skrypt kompilacji i wgrywania firmware na ESP32-C3.
+- `include/pins.h` - mapa pinów i stałe czasowe ESP32-C3.
+- `src/` - modularny firmware ESP32-C3 (`main`, `ble_provisioning`, `wifi_manager_swgt`, `sensors`, `supabase_client`, `irrigation`, `button_led`, `power_manager`).
+- `supabase/schema.sql` - schemat tabel `measurements` i `devices` (z kolumną `share_code`) oraz polityki RLS.
+- `app/` - aplikacja Flutter: parowanie BLE (Android + Chrome), dołączanie tajnym kodem dostępu (`XXXX-XXXX`), wykresy historii, harmonogram podlewania, powiadomienia systemowe, synchronizacja w tle (`workmanager`) i natywny widżet ekranu głównego Androida.
+- `pcb/PlantWatering_PCB/` - projekt schematu i płytki PCB (Altium Designer).
+- `tools/program_esp.sh` - skrypt kompilacji i wgrywania firmware na ESP32-C3.
 
 ## Pinout (ESP32-C3 SuperMini)
 

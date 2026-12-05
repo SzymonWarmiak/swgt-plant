@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "pl.vmagic.weatherstation.weather_station_app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

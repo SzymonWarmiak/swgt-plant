@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/device_repository.dart';
 import '../data/weather_repository.dart';
+import '../models/device_config.dart';
+import '../models/notification_preferences.dart';
 import '../models/weather_reading.dart';
 import '../services/plant_notification_service.dart';
 import '../services/plant_widget_service.dart';
@@ -23,12 +25,10 @@ class WeatherAppShell extends StatefulWidget {
     required this.deviceName,
     required this.darkMode,
     required this.demoMode,
-    required this.notifications,
-    required this.offlineAlerts,
+    required this.notificationPreferences,
     required this.onThemeChanged,
     required this.onDemoModeChanged,
-    required this.onNotificationsChanged,
-    required this.onOfflineAlertsChanged,
+    required this.onNotificationPreferencesChanged,
     required this.onRemoveDevice,
   });
 
@@ -38,12 +38,10 @@ class WeatherAppShell extends StatefulWidget {
   final String deviceName;
   final bool darkMode;
   final bool demoMode;
-  final bool notifications;
-  final bool offlineAlerts;
+  final NotificationPreferences notificationPreferences;
   final ValueChanged<bool> onThemeChanged;
   final ValueChanged<bool> onDemoModeChanged;
-  final ValueChanged<bool> onNotificationsChanged;
-  final ValueChanged<bool> onOfflineAlertsChanged;
+  final ValueChanged<NotificationPreferences> onNotificationPreferencesChanged;
   final Future<void> Function() onRemoveDevice;
 
   @override
@@ -55,6 +53,7 @@ class _WeatherAppShellState extends State<WeatherAppShell>
   static const _refreshInterval = Duration(seconds: 30);
 
   int _selectedIndex = 0;
+  HistoryMetric _historyMetric = HistoryMetric.temperature;
   List<WeatherReading>? _readings;
   String? _error;
   Timer? _refreshTimer;
@@ -95,6 +94,13 @@ class _WeatherAppShellState extends State<WeatherAppShell>
     _refreshTimer = Timer.periodic(_refreshInterval, (_) => _loadReadings());
   }
 
+  void _openHistory(HistoryMetric metric) {
+    setState(() {
+      _historyMetric = metric;
+      _selectedIndex = 1;
+    });
+  }
+
   Future<void> _loadReadings() async {
     if (_refreshInProgress) return;
     _refreshInProgress = true;
@@ -132,11 +138,18 @@ class _WeatherAppShellState extends State<WeatherAppShell>
 
   Future<void> _evaluateAlerts(WeatherReading latest) async {
     final prefs = await SharedPreferences.getInstance();
+    DeviceConfig? config;
+    try {
+      config = await widget.deviceRepository.getDevice(widget.deviceId);
+    } on DeviceRepositoryException {
+      config = null;
+    }
     await PlantNotificationService.evaluateAndNotify(
       prefs: prefs,
       deviceName: widget.deviceName,
       deviceId: widget.deviceId,
       latest: latest,
+      config: config,
     );
   }
 
@@ -213,12 +226,15 @@ class _WeatherAppShellState extends State<WeatherAppShell>
                 onRefresh: _loadReadings,
                 darkMode: widget.darkMode,
                 onThemeChanged: widget.onThemeChanged,
+                onOpenHistory: _openHistory,
               ),
-        HistoryPage(readings: readings),
+        HistoryPage(readings: readings, selectedMetric: _historyMetric),
         WateringPage(
           repository: widget.deviceRepository,
           deviceId: widget.deviceId,
           deviceName: widget.deviceName,
+          demoMode: widget.demoMode,
+          notificationsEnabled: widget.notificationPreferences.watering,
         ),
         SettingsPage(
           deviceRepository: widget.deviceRepository,
@@ -226,12 +242,11 @@ class _WeatherAppShellState extends State<WeatherAppShell>
           deviceName: widget.deviceName,
           darkMode: widget.darkMode,
           demoMode: widget.demoMode,
-          notifications: widget.notifications,
-          offlineAlerts: widget.offlineAlerts,
+          notificationPreferences: widget.notificationPreferences,
           onThemeChanged: widget.onThemeChanged,
           onDemoModeChanged: widget.onDemoModeChanged,
-          onNotificationsChanged: widget.onNotificationsChanged,
-          onOfflineAlertsChanged: widget.onOfflineAlertsChanged,
+          onNotificationPreferencesChanged:
+              widget.onNotificationPreferencesChanged,
           onRemoveDevice: widget.onRemoveDevice,
         ),
       ],

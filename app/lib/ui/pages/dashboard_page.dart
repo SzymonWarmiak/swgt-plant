@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/weather_reading.dart';
 import '../app_theme.dart';
 import '../widgets/line_chart.dart';
+import 'history_page.dart';
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({
@@ -13,6 +14,7 @@ class DashboardPage extends StatelessWidget {
     required this.onRefresh,
     required this.darkMode,
     required this.onThemeChanged,
+    required this.onOpenHistory,
   });
 
   final List<WeatherReading> readings;
@@ -21,6 +23,7 @@ class DashboardPage extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final bool darkMode;
   final ValueChanged<bool> onThemeChanged;
+  final ValueChanged<HistoryMetric> onOpenHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -46,14 +49,26 @@ class DashboardPage extends StatelessWidget {
                   onThemeChanged: onThemeChanged,
                 ),
                 const SizedBox(height: 22),
-                _HeroCard(reading: latest),
-                if (latest.waterLevelOk == false) ...[
+                _HeroCard(
+                  reading: latest,
+                  onTap: () => onOpenHistory(HistoryMetric.temperature),
+                ),
+                if (latest.waterLevelOk != null) ...[
                   const SizedBox(height: 14),
-                  const _WaterWarning(),
+                  _WaterLevelCard(ok: latest.waterLevelOk!),
                 ],
                 const SizedBox(height: 18),
                 _ResponsiveCards(
                   cards: [
+                    _MetricCard(
+                      label: 'Temperatura',
+                      value: '${latest.temperature.toStringAsFixed(1)}°C',
+                      helper: 'Aktualna',
+                      icon: Icons.thermostat_rounded,
+                      color: AppColors.green,
+                      values: readings.map((e) => e.temperature).toList(),
+                      onTap: () => onOpenHistory(HistoryMetric.temperature),
+                    ),
                     _MetricCard(
                       label: 'Wilgotność powietrza',
                       value: '${latest.humidity.toStringAsFixed(0)}%',
@@ -61,6 +76,7 @@ class DashboardPage extends StatelessWidget {
                       icon: Icons.water_drop_rounded,
                       color: AppColors.blue,
                       values: readings.map((e) => e.humidity).toList(),
+                      onTap: () => onOpenHistory(HistoryMetric.airHumidity),
                     ),
                     _MetricCard(
                       label: 'Ciśnienie',
@@ -70,6 +86,7 @@ class DashboardPage extends StatelessWidget {
                       icon: Icons.speed_rounded,
                       color: AppColors.amber,
                       values: readings.map((e) => e.pressure).toList(),
+                      onTap: () => onOpenHistory(HistoryMetric.pressure),
                     ),
                   ],
                 ),
@@ -94,6 +111,8 @@ class DashboardPage extends StatelessWidget {
                               .map((e) => e.soilMoisture1)
                               .whereType<double>()
                               .toList(),
+                          onTap: () =>
+                              onOpenHistory(HistoryMetric.soilMoisture1),
                         ),
                       if (latest.soilMoisture2 != null)
                         _MetricCard(
@@ -106,6 +125,8 @@ class DashboardPage extends StatelessWidget {
                               .map((e) => e.soilMoisture2)
                               .whereType<double>()
                               .toList(),
+                          onTap: () =>
+                              onOpenHistory(HistoryMetric.soilMoisture2),
                         ),
                     ],
                   ),
@@ -172,102 +193,111 @@ class _Header extends StatelessWidget {
 }
 
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.reading});
+  const _HeroCard({required this.reading, required this.onTap});
 
   final WeatherReading reading;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final online =
         DateTime.now().difference(reading.recordedAt) <=
         const Duration(minutes: 45);
-    return Container(
-      height: 260,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(30),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: online
-              ? const [Color(0xFF2E8068), Color(0xFF174C3E)]
-              : const [Color(0xFF687A74), Color(0xFF35433E)],
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(30),
+      child: Container(
+        height: 260,
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(30),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: online
+                ? const [Color(0xFF2E8068), Color(0xFF174C3E)]
+                : const [Color(0xFF687A74), Color(0xFF35433E)],
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.greenDark.withValues(alpha: 0.18),
+              blurRadius: 30,
+              offset: const Offset(0, 14),
+            ),
+          ],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.greenDark.withValues(alpha: 0.18),
-            blurRadius: 30,
-            offset: const Offset(0, 14),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          const Positioned(
-            right: -18,
-            top: -22,
-            child: Icon(Icons.eco_rounded, size: 160, color: Color(0x1AFFFFFF)),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: online
-                          ? const Color(0xFF8FE2AF)
-                          : Colors.orangeAccent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    online ? 'STACJA ONLINE' : 'STACJA OFFLINE',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                ],
+        child: Stack(
+          children: [
+            const Positioned(
+              right: -18,
+              top: -22,
+              child: Icon(
+                Icons.eco_rounded,
+                size: 160,
+                color: Color(0x1AFFFFFF),
               ),
-              const Spacer(),
-              const Text(
-                'Temperatura',
-                style: TextStyle(color: Colors.white70),
-              ),
-              Text(
-                '${reading.temperature.toStringAsFixed(1)}°',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 66,
-                  height: 1,
-                  fontWeight: FontWeight.w300,
-                  letterSpacing: -3,
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: online
+                            ? const Color(0xFF8FE2AF)
+                            : Colors.orangeAccent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      online ? 'STACJA ONLINE' : 'STACJA OFFLINE',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.schedule_rounded,
-                    size: 17,
-                    color: Colors.white70,
+                const Spacer(),
+                const Text(
+                  'Temperatura',
+                  style: TextStyle(color: Colors.white70),
+                ),
+                Text(
+                  '${reading.temperature.toStringAsFixed(1)}°',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 66,
+                    height: 1,
+                    fontWeight: FontWeight.w300,
+                    letterSpacing: -3,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Ostatni pomiar: ${_dateTime(reading.recordedAt)}',
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.schedule_rounded,
+                      size: 17,
+                      color: Colors.white70,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Ostatni pomiar: ${_dateTime(reading.recordedAt)}',
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -315,6 +345,7 @@ class _MetricCard extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.values,
+    required this.onTap,
     this.unit,
   });
 
@@ -325,102 +356,142 @@ class _MetricCard extends StatelessWidget {
   final IconData icon;
   final Color color;
   final List<double> values;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(13),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Icon(icon, color: color, size: 21),
                   ),
-                  child: Icon(icon, color: color, size: 21),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  value,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurface,
-                    fontSize: 32,
-                    height: 1,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1,
-                  ),
-                ),
-                if (unit != null) ...[
-                  const SizedBox(width: 5),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: Text(unit!),
-                  ),
-                ],
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.mint,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    helper,
-                    style: const TextStyle(
-                      color: AppColors.greenDark,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 11,
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            LineChart(values: values, color: color, height: 58),
-          ],
+                ],
+              ),
+              const SizedBox(height: 18),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: 8,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        value,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurface,
+                          fontSize: 32,
+                          height: 1,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1,
+                        ),
+                      ),
+                      if (unit != null) ...[
+                        const SizedBox(width: 5),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Text(unit!),
+                        ),
+                      ],
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.mint,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      helper,
+                      style: const TextStyle(
+                        color: AppColors.greenDark,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              LineChart(values: values, color: color, height: 58),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _WaterWarning extends StatelessWidget {
-  const _WaterWarning();
+class _WaterLevelCard extends StatelessWidget {
+  const _WaterLevelCard({required this.ok});
+
+  final bool ok;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: Theme.of(context).colorScheme.errorContainer,
+    final colorScheme = Theme.of(context).colorScheme;
+    final foreground = ok ? Colors.white : colorScheme.onErrorContainer;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        color: ok ? null : colorScheme.errorContainer,
+        gradient: ok
+            ? const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF3B9278), Color(0xFF236650)],
+              )
+            : null,
+        boxShadow: ok
+            ? [
+                BoxShadow(
+                  color: AppColors.greenDark.withValues(alpha: 0.16),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ]
+            : null,
+      ),
       child: ListTile(
         leading: Icon(
-          Icons.water_drop_outlined,
-          color: Theme.of(context).colorScheme.error,
+          ok ? Icons.water_drop_rounded : Icons.water_drop_outlined,
+          color: ok ? Colors.white : colorScheme.error,
         ),
-        title: const Text(
-          'Brak wody w zbiorniku',
-          style: TextStyle(fontWeight: FontWeight.w700),
+        title: Text(
+          ok ? 'Poziom wody prawidłowy' : 'Brak wody w zbiorniku',
+          style: TextStyle(color: foreground, fontWeight: FontWeight.w700),
         ),
-        subtitle: const Text('Uzupełnij wodę przed uruchomieniem pompki.'),
+        subtitle: Text(
+          ok
+              ? 'Pływak zezwala na uruchomienie pompki.'
+              : 'Uzupełnij wodę przed uruchomieniem pompki.',
+          style: TextStyle(color: foreground.withValues(alpha: 0.82)),
+        ),
       ),
     );
   }

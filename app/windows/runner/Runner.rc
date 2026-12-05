@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "pl.vmagic.weatherstation" "\0"
-            VALUE "FileDescription", "weather_station_app" "\0"
+            VALUE "FileDescription", "Plant" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "weather_station_app" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 pl.vmagic.weatherstation. All rights reserved." "\0"
             VALUE "OriginalFilename", "weather_station_app.exe" "\0"
-            VALUE "ProductName", "weather_station_app" "\0"
+            VALUE "ProductName", "Plant" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

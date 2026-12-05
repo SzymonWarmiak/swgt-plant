@@ -232,7 +232,8 @@ class FlutterBlueProvisioningService implements BleProvisioningService {
         await Future<void>.delayed(const Duration(milliseconds: 700));
       }
     }
-    throw lastError ?? const BleProvisioningException('Nie udało się połączyć z BLE.');
+    throw lastError ??
+        const BleProvisioningException('Nie udało się połączyć z BLE.');
   }
 
   @override
@@ -291,9 +292,8 @@ class FlutterBlueProvisioningService implements BleProvisioningService {
       }
 
       var resolvedDeviceId = device.name.trim().toUpperCase();
-      final hasSwgtName = RegExp(r'^SWGT-[A-Z0-9]{4,}$').hasMatch(
-        resolvedDeviceId,
-      );
+      final hasSwgtName = RegExp(r'^SWGT-[A-Z0-9]{4,}$')
+          .hasMatch(resolvedDeviceId);
       if (infoChar != null && !hasSwgtName) {
         step = 'odczyt ID';
         try {
@@ -330,7 +330,7 @@ class FlutterBlueProvisioningService implements BleProvisioningService {
           if (!resultCompleter.isCompleted) {
             resultCompleter.completeError(
               const BleProvisioningException(
-                'Przekroczono limit 5 nieudanych prób. Urządzenie przeszło w uśpienie — wybudź je przyciskiem.',
+                'Przekroczono limit 5 nieudanych prób. Urządzenie przeszło w uśpienie - wybudź je przyciskiem.',
               ),
             );
           }
@@ -354,7 +354,11 @@ class FlutterBlueProvisioningService implements BleProvisioningService {
       } else {
         await Future<void>.delayed(const Duration(milliseconds: 150));
         const chunkSize = 18;
-        for (var offset = 0; offset < payloadBytes.length; offset += chunkSize) {
+        for (
+          var offset = 0;
+          offset < payloadBytes.length;
+          offset += chunkSize
+        ) {
           final end = (offset + chunkSize > payloadBytes.length)
               ? payloadBytes.length
               : offset + chunkSize;

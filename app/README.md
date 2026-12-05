@@ -1,4 +1,4 @@
-# Meteo Home — aplikacja Flutter
+# Meteo Home - aplikacja Flutter
 
 Aplikacja mobilna dla stacji ESP32-C3. Pobiera pomiary z Supabase, obsługuje
 wiele urządzeń po `device_id` i zapisuje polecenia nawadniania w modelu
@@ -21,7 +21,8 @@ flutter run
 - ręczne i automatyczne podlewanie przez tabelę `devices`,
 - harmonogram, próg wilgotności oraz czas pracy pompki,
 - trwały motyw ciemny i ustawienia aplikacji,
-- ręcznie włączany tryb demonstracyjny.
+- ręcznie włączany, interaktywny tryb symulacyjny z danymi gleby,
+  poziomem wody i lokalną symulacją podlewania.
 
 ## Supabase
 

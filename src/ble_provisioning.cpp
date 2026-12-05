@@ -216,7 +216,7 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
     statusChar = nullptr;
 
     if (!provisioned) {
-        Serial.println("BLE: Parowanie przerwane — przechodzę w uśpienie.");
+        Serial.println("BLE: Parowanie przerwane - przechodzę w uśpienie.");
         setLed(false);
     }
 

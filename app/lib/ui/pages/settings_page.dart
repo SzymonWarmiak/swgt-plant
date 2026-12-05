@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/device_repository.dart';
-import '../../services/plant_notification_service.dart';
+import '../../models/notification_preferences.dart';
 import '../app_theme.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -13,12 +13,10 @@ class SettingsPage extends StatelessWidget {
     required this.deviceName,
     required this.darkMode,
     required this.demoMode,
-    required this.notifications,
-    required this.offlineAlerts,
+    required this.notificationPreferences,
     required this.onThemeChanged,
     required this.onDemoModeChanged,
-    required this.onNotificationsChanged,
-    required this.onOfflineAlertsChanged,
+    required this.onNotificationPreferencesChanged,
     required this.onRemoveDevice,
   });
 
@@ -27,12 +25,10 @@ class SettingsPage extends StatelessWidget {
   final String deviceName;
   final bool darkMode;
   final bool demoMode;
-  final bool notifications;
-  final bool offlineAlerts;
+  final NotificationPreferences notificationPreferences;
   final ValueChanged<bool> onThemeChanged;
   final ValueChanged<bool> onDemoModeChanged;
-  final ValueChanged<bool> onNotificationsChanged;
-  final ValueChanged<bool> onOfflineAlertsChanged;
+  final ValueChanged<NotificationPreferences> onNotificationPreferencesChanged;
   final Future<void> Function() onRemoveDevice;
 
   @override
@@ -83,7 +79,9 @@ class SettingsPage extends StatelessWidget {
                   'Udostępnij urządzenie',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: const Text('Tajny kod dostępu dla kolejnego telefonu'),
+                subtitle: const Text(
+                  'Tajny kod dostępu dla kolejnego telefonu',
+                ),
                 trailing: const Icon(Icons.chevron_right_rounded),
               ),
               const Divider(height: 1, indent: 70),
@@ -111,30 +109,65 @@ class SettingsPage extends StatelessWidget {
           child: Column(
             children: [
               SwitchListTile(
-                value: notifications,
-                onChanged: onNotificationsChanged,
-                secondary: const _TileIcon(Icons.notifications_none_rounded),
-                title: const Text('Alerty pogodowe'),
-                subtitle: const Text('Nietypowa temperatura lub wilgotność'),
+                value: notificationPreferences.watering,
+                onChanged: (value) => onNotificationPreferencesChanged(
+                  notificationPreferences.copyWith(watering: value),
+                ),
+                secondary: const _TileIcon(Icons.water_drop_outlined),
+                title: const Text('Podlewanie'),
+                subtitle: const Text(
+                  'Polecenie wysłane i potwierdzenie pracy pompki',
+                ),
               ),
               const Divider(height: 1, indent: 70),
               SwitchListTile(
-                value: offlineAlerts,
-                onChanged: onOfflineAlertsChanged,
+                value: notificationPreferences.waterLevel,
+                onChanged: (value) => onNotificationPreferencesChanged(
+                  notificationPreferences.copyWith(waterLevel: value),
+                ),
+                secondary: const _TileIcon(Icons.water_damage_outlined),
+                title: const Text('Niski poziom wody'),
+                subtitle: const Text('Ostrzeżenie z pływaka w zbiorniku'),
+              ),
+              const Divider(height: 1, indent: 70),
+              SwitchListTile(
+                value: notificationPreferences.soilMoisture,
+                onChanged: (value) => onNotificationPreferencesChanged(
+                  notificationPreferences.copyWith(soilMoisture: value),
+                ),
+                secondary: const _TileIcon(Icons.grass_rounded),
+                title: const Text('Sucha gleba'),
+                subtitle: const Text('Wilgotność poniżej ustawionego progu'),
+              ),
+              const Divider(height: 1, indent: 70),
+              SwitchListTile(
+                value: notificationPreferences.temperature,
+                onChanged: (value) => onNotificationPreferencesChanged(
+                  notificationPreferences.copyWith(temperature: value),
+                ),
+                secondary: const _TileIcon(Icons.thermostat_rounded),
+                title: const Text('Temperatura'),
+                subtitle: const Text('Alert poniżej 10°C lub powyżej 35°C'),
+              ),
+              const Divider(height: 1, indent: 70),
+              SwitchListTile(
+                value: notificationPreferences.airHumidity,
+                onChanged: (value) => onNotificationPreferencesChanged(
+                  notificationPreferences.copyWith(airHumidity: value),
+                ),
+                secondary: const _TileIcon(Icons.opacity_rounded),
+                title: const Text('Wilgotność powietrza'),
+                subtitle: const Text('Alert poniżej 30% lub powyżej 75%'),
+              ),
+              const Divider(height: 1, indent: 70),
+              SwitchListTile(
+                value: notificationPreferences.offline,
+                onChanged: (value) => onNotificationPreferencesChanged(
+                  notificationPreferences.copyWith(offline: value),
+                ),
                 secondary: const _TileIcon(Icons.wifi_off_rounded),
                 title: const Text('Brak pomiarów'),
                 subtitle: const Text('Powiadom po 90 minutach bez danych'),
-              ),
-              const Divider(height: 1, indent: 70),
-              ListTile(
-                onTap: () => _sendTestNotification(context),
-                leading: const _TileIcon(Icons.notifications_active_outlined),
-                title: const Text(
-                  'Wyślij testowe powiadomienie',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text('Sprawdź działanie alertów i synchronizację w tle'),
-                trailing: const Icon(Icons.chevron_right_rounded),
               ),
             ],
           ),
@@ -155,36 +188,16 @@ class SettingsPage extends StatelessWidget {
                 value: demoMode,
                 onChanged: onDemoModeChanged,
                 secondary: const _TileIcon(Icons.science_outlined),
-                title: const Text('Tryb demonstracyjny'),
+                title: const Text('Tryb symulacyjny'),
                 subtitle: const Text('Użyj lokalnych przykładowych pomiarów'),
               ),
             ],
           ),
         ),
         const SizedBox(height: 26),
-        const Center(child: Text('Meteo Home · Supabase')),
+        const Center(child: Text('Plant · Supabase')),
       ],
     );
-  }
-
-  Future<void> _sendTestNotification(BuildContext context) async {
-    if (!PlantNotificationService.isSupported) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Powiadomienia systemowe działają na Androidzie.'),
-        ),
-      );
-      return;
-    }
-    await PlantNotificationService.sendTestNotification(
-      deviceName: deviceName,
-      deviceId: deviceId,
-    );
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Wysłano testowe powiadomienie.')),
-      );
-    }
   }
 
   Future<void> _openShareCodeDialog(BuildContext context) async {
@@ -377,9 +390,7 @@ class _ShareCodeDialogState extends State<_ShareCodeDialog> {
               const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: _rotating ? null : _copyCode,
-                icon: Icon(
-                  _copied ? Icons.check_rounded : Icons.copy_rounded,
-                ),
+                icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded),
                 label: Text(_copied ? 'Skopiowano kod' : 'Kopiuj kod'),
               ),
               const SizedBox(height: 8),
@@ -391,9 +402,7 @@ class _ShareCodeDialogState extends State<_ShareCodeDialog> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.refresh_rounded),
-                label: Text(
-                  _rotating ? 'Generowanie…' : 'Wygeneruj nowy kod',
-                ),
+                label: Text(_rotating ? 'Generowanie…' : 'Wygeneruj nowy kod'),
               ),
               const SizedBox(height: 8),
               const Text(

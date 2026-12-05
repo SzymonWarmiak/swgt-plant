@@ -26,7 +26,7 @@ class PlantWidgetProvider : HomeWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = widgetData.getString("widget_title", "SWGT Plant") ?: "SWGT Plant"
+        val title = widgetData.getString("widget_title", "Plant") ?: "Plant"
         val status = widgetData.getString("widget_status", "OCZEKIWANIE") ?: "OCZEKIWANIE"
         val isOnline = widgetData.getBoolean("widget_online", false)
         val temp = widgetData.getString("widget_temp", "--.-°") ?: "--.-°"
