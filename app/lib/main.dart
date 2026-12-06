@@ -3,11 +3,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/ble_provisioning_service.dart';
 import 'data/device_repository.dart';
+import 'data/mock_device_repository.dart';
 import 'data/mock_weather_repository.dart';
 import 'data/supabase_device_repository.dart';
 import 'data/supabase_weather_repository.dart';
 import 'data/weather_repository.dart';
 import 'models/device_config.dart';
+import 'models/notification_preferences.dart';
 import 'services/background_sync_service.dart';
 import 'services/plant_notification_service.dart';
 import 'ui/app_theme.dart';
@@ -42,16 +44,18 @@ class WeatherStationApp extends StatefulWidget {
 class _WeatherStationAppState extends State<WeatherStationApp> {
   SharedPreferences? _preferences;
   late final BleProvisioningService _bleService;
+  late final MockDeviceRepository _mockDeviceRepository;
   bool _ready = false;
   bool _darkMode = false;
   bool _demoMode = false;
-  bool _notifications = true;
-  bool _offlineAlerts = true;
+  NotificationPreferences _notificationPreferences =
+      const NotificationPreferences();
   String? _deviceId;
   String? _deviceName;
 
   DeviceRepository get _deviceRepository =>
-      widget.deviceRepository ?? const SupabaseDeviceRepository();
+      widget.deviceRepository ??
+      (_demoMode ? _mockDeviceRepository : const SupabaseDeviceRepository());
 
   WeatherRepository get _weatherRepository {
     if (_demoMode) return MockWeatherRepository();
@@ -62,6 +66,7 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
   void initState() {
     super.initState();
     _bleService = widget.bleService ?? FlutterBlueProvisioningService();
+    _mockDeviceRepository = MockDeviceRepository();
     _loadPreferences();
   }
 
@@ -72,8 +77,9 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
       _preferences = preferences;
       _darkMode = preferences.getBool('dark_mode') ?? false;
       _demoMode = preferences.getBool('demo_mode') ?? false;
-      _notifications = preferences.getBool('notifications') ?? true;
-      _offlineAlerts = preferences.getBool('offline_alerts') ?? true;
+      _notificationPreferences = NotificationPreferences.fromStorage(
+        preferences,
+      );
       _deviceId = widget.initialDeviceId ?? preferences.getString('device_id');
       _deviceName = preferences.getString('device_name');
       _ready = true;
@@ -112,45 +118,42 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
     _preferences?.setBool('demo_mode', value);
   }
 
-  void _setNotifications(bool value) {
-    setState(() => _notifications = value);
-    _preferences?.setBool('notifications', value);
-  }
+  void _startDemoMode() => _setDemoMode(true);
 
-  void _setOfflineAlerts(bool value) {
-    setState(() => _offlineAlerts = value);
-    _preferences?.setBool('offline_alerts', value);
+  void _setNotificationPreferences(NotificationPreferences value) {
+    setState(() => _notificationPreferences = value);
+    final preferences = _preferences;
+    if (preferences != null) value.save(preferences);
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'SWGT Plant',
+      title: 'Plant',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
       home: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : _deviceId == null
+          : _deviceId == null && !_demoMode
           ? OnboardingPage(
               repository: _deviceRepository,
               bleService: _bleService,
               onConnected: _connectDevice,
+              onDemoMode: _startDemoMode,
             )
           : WeatherAppShell(
               repository: _weatherRepository,
               deviceRepository: _deviceRepository,
-              deviceId: _deviceId!,
-              deviceName: _deviceName ?? _deviceId!,
+              deviceId: _demoMode ? 'SWGT-DEMO' : _deviceId!,
+              deviceName: _demoMode ? 'Roślina' : (_deviceName ?? _deviceId!),
               darkMode: _darkMode,
               demoMode: _demoMode,
-              notifications: _notifications,
-              offlineAlerts: _offlineAlerts,
+              notificationPreferences: _notificationPreferences,
               onThemeChanged: _setDarkMode,
               onDemoModeChanged: _setDemoMode,
-              onNotificationsChanged: _setNotifications,
-              onOfflineAlertsChanged: _setOfflineAlerts,
+              onNotificationPreferencesChanged: _setNotificationPreferences,
               onRemoveDevice: _removeDevice,
             ),
     );

@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/device_repository.dart';
 import '../../models/device_config.dart';
+import '../../services/plant_notification_service.dart';
 import '../app_theme.dart';
 
 class WateringPage extends StatefulWidget {
@@ -10,17 +14,22 @@ class WateringPage extends StatefulWidget {
     required this.repository,
     required this.deviceId,
     required this.deviceName,
+    required this.demoMode,
+    required this.notificationsEnabled,
   });
 
   final DeviceRepository repository;
   final String deviceId;
   final String deviceName;
+  final bool demoMode;
+  final bool notificationsEnabled;
 
   @override
   State<WateringPage> createState() => _WateringPageState();
 }
 
 class _WateringPageState extends State<WateringPage> {
+  final AudioPlayer _wateringPlayer = AudioPlayer();
   DeviceConfig? _config;
   String? _error;
   bool _loading = true;
@@ -30,6 +39,16 @@ class _WateringPageState extends State<WateringPage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant WateringPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository.runtimeType != widget.repository.runtimeType ||
+        oldWidget.deviceId != widget.deviceId ||
+        oldWidget.demoMode != widget.demoMode) {
+      _load();
+    }
   }
 
   Future<void> _load() async {
@@ -48,15 +67,41 @@ class _WateringPageState extends State<WateringPage> {
   }
 
   Future<void> _requestWatering() async {
+    final localConfig = _config;
+    if (localConfig == null) return;
     setState(() => _saving = true);
     try {
-      final config = await widget.repository.requestWatering(widget.deviceId);
+      final response = await widget.repository.requestWatering(widget.deviceId);
+      final config = DeviceConfig(
+        deviceId: localConfig.deviceId,
+        name: localConfig.name,
+        shareCode: localConfig.shareCode,
+        autoWaterEnabled: localConfig.autoWaterEnabled,
+        moistureThreshold: localConfig.moistureThreshold,
+        waterDurationSec: localConfig.waterDurationSec,
+        waterNowPending: response.waterNowPending,
+        waterIntervalHours: localConfig.waterIntervalHours,
+        nextScheduledWaterAt: localConfig.nextScheduledWaterAt,
+        lastWateredAt: response.lastWateredAt ?? localConfig.lastWateredAt,
+      );
       if (mounted) {
         setState(() => _config = config);
+        if (widget.demoMode) {
+          unawaited(_playDemoWateringSound());
+        }
+        if (widget.notificationsEnabled &&
+            PlantNotificationService.isSupported) {
+          unawaited(
+            PlantNotificationService.showWateringNotification(
+              deviceName: widget.deviceName,
+              simulated: widget.demoMode,
+            ).catchError((Object _) {}),
+          );
+        }
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Zaplanowano podlewanie przy następnym wybudzeniu urządzenia.',
+              widget.demoMode ? 'Zasymulowano pracę pompki.' : 'Zaplanowano podlewanie przy następnym wybudzeniu urządzenia.',
             ),
           ),
         );
@@ -66,6 +111,24 @@ class _WateringPageState extends State<WateringPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _playDemoWateringSound() async {
+    try {
+      await _wateringPlayer.stop();
+      await _wateringPlayer.play(
+        AssetSource('audio/watering_sound.mp3'),
+        volume: 0.8,
+      );
+    } on Object {
+      // The visual confirmation remains available if audio playback fails.
+    }
+  }
+
+  @override
+  void dispose() {
+    _wateringPlayer.dispose();
+    super.dispose();
   }
 
   Future<void> _save() async {
@@ -150,6 +213,32 @@ class _WateringPageState extends State<WateringPage> {
 
   List<Widget> _buildControls(BuildContext context, DeviceConfig config) {
     return [
+      if (widget.demoMode) ...[
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.mint,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.science_outlined, color: AppColors.greenDark),
+              SizedBox(width: 10),
+              Text(
+                'Symulacja',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: AppColors.greenDark,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+      ],
       Card(
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -174,8 +263,10 @@ class _WateringPageState extends State<WateringPage> {
                           'Podlej teraz',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        const Text(
-                          'Polecenie czeka na najbliższe wybudzenie ESP32.',
+                        Text(
+                          widget.demoMode
+                              ? 'Uruchamia lokalną symulację cyklu podlewania.'
+                              : 'Polecenie czeka na najbliższe wybudzenie ESP32.',
                         ),
                       ],
                     ),
@@ -191,7 +282,7 @@ class _WateringPageState extends State<WateringPage> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: const Text(
-                    'Zaplanowano — wykona się przy następnym wybudzeniu lub po wciśnięciu przycisku na urządzeniu.',
+                    'Zaplanowano - wykona się przy następnym wybudzeniu lub po wciśnięciu przycisku na urządzeniu.',
                     style: TextStyle(
                       color: AppColors.greenDark,
                       fontWeight: FontWeight.w700,

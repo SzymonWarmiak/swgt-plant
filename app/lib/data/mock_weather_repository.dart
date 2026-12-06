@@ -60,6 +60,42 @@ class MockWeatherRepository implements WeatherRepository {
       1012.7,
       1012.8,
     ];
+    const soilMoisture1 = [
+      58.0,
+      56.0,
+      54.0,
+      51.0,
+      48.0,
+      45.0,
+      42.0,
+      39.0,
+      36.0,
+      34.0,
+      38.0,
+      43.0,
+      47.0,
+      50.0,
+      48.0,
+      46.0,
+    ];
+    const soilMoisture2 = [
+      63.0,
+      61.0,
+      59.0,
+      57.0,
+      54.0,
+      51.0,
+      48.0,
+      45.0,
+      42.0,
+      40.0,
+      44.0,
+      49.0,
+      53.0,
+      56.0,
+      54.0,
+      52.0,
+    ];
 
     return List<WeatherReading>.generate(temperatures.length, (index) {
       final stepsFromNow = temperatures.length - 1 - index;
@@ -68,6 +104,10 @@ class MockWeatherRepository implements WeatherRepository {
         temperature: temperatures[index],
         pressure: pressure[index],
         humidity: humidity[index],
+        soilMoisture1: soilMoisture1[index],
+        soilMoisture2: soilMoisture2[index],
+        waterLevelOk: true,
+        deviceId: deviceId ?? 'SWGT-DEMO',
       );
     });
   }

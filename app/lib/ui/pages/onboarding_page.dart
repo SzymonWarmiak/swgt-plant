@@ -15,11 +15,13 @@ class OnboardingPage extends StatefulWidget {
     required this.repository,
     required this.bleService,
     required this.onConnected,
+    required this.onDemoMode,
   });
 
   final DeviceRepository repository;
   final BleProvisioningService bleService;
   final ValueChanged<DeviceConfig> onConnected;
+  final VoidCallback onDemoMode;
 
   @override
   State<OnboardingPage> createState() => _OnboardingPageState();
@@ -201,7 +203,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   ),
                   const SizedBox(height: 20),
                   Text(
-                    'Dodaj urządzenie SWGT',
+                    'Dodaj urządzenie',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineLarge,
                   ),
@@ -209,6 +211,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   const Text(
                     'Nową płytkę skonfiguruj przez Bluetooth, albo dołącz do już działającej za pomocą tajnego kodu dostępu.',
                     textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : widget.onDemoMode,
+                    icon: const Icon(Icons.science_rounded),
+                    label: const Text('Uruchom tryb symulacyjny'),
                   ),
                   const SizedBox(height: 22),
                   SegmentedButton<_OnboardingMode>(
@@ -299,7 +307,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  'Upewnij się, że płytka jest włączona w trybie parowania (nowe urządzenie lub przytrzymanie przycisku przez 3 sekundy — szybkie miganie LED).',
+                  'Upewnij się, że płytka jest włączona w trybie parowania (nowe urządzenie lub przytrzymanie przycisku przez 3 sekundy - szybkie miganie LED).',
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
@@ -338,10 +346,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     onTap: () => _selectDevice(_discovered[i]),
                     leading: const CircleAvatar(
                       backgroundColor: AppColors.mint,
-                      child: Icon(
-                        Icons.memory_rounded,
-                        color: AppColors.green,
-                      ),
+                      child: Icon(Icons.memory_rounded, color: AppColors.green),
                     ),
                     title: Text(
                       _discovered[i].name,
@@ -368,10 +373,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
-  Widget _buildBleWifiForm(
-    BuildContext context,
-    DiscoveredSwgtDevice device,
-  ) {
+  Widget _buildBleWifiForm(BuildContext context, DiscoveredSwgtDevice device) {
     return Form(
       key: _bleFormKey,
       child: Column(
@@ -381,7 +383,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
             child: ListTile(
               leading: const CircleAvatar(
                 backgroundColor: AppColors.mint,
-                child: Icon(Icons.bluetooth_connected_rounded, color: AppColors.green),
+                child: Icon(
+                  Icons.bluetooth_connected_rounded,
+                  color: AppColors.green,
+                ),
               ),
               title: Text(
                 device.name,
@@ -491,9 +496,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.link_rounded),
-            label: Text(
-              _saving ? 'Konfigurowanie…' : 'Połącz i skonfiguruj',
-            ),
+            label: Text(_saving ? 'Konfigurowanie…' : 'Połącz i skonfiguruj'),
           ),
         ],
       ),
@@ -549,7 +552,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.link_rounded),
-            label: Text(_saving ? 'Sprawdzanie kodu…' : 'Połącz za pomocą kodu'),
+            label: Text(
+              _saving ? 'Sprawdzanie kodu…' : 'Połącz za pomocą kodu',
+            ),
           ),
         ],
       ),

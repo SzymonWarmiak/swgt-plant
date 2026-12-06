@@ -6,9 +6,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:weather_station_app/data/ble_provisioning_service.dart';
 import 'package:weather_station_app/data/device_repository.dart';
+import 'package:weather_station_app/data/mock_device_repository.dart';
+import 'package:weather_station_app/data/mock_weather_repository.dart';
 import 'package:weather_station_app/data/weather_repository.dart';
 import 'package:weather_station_app/main.dart';
 import 'package:weather_station_app/models/device_config.dart';
+import 'package:weather_station_app/models/notification_preferences.dart';
 import 'package:weather_station_app/models/weather_reading.dart';
 import 'package:weather_station_app/ui/weather_app_shell.dart';
 
@@ -17,7 +20,34 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  test('stores notification categories independently', () async {
+    final storage = await SharedPreferences.getInstance();
+    final preferences = const NotificationPreferences().copyWith(
+      watering: false,
+      waterLevel: true,
+      soilMoisture: false,
+      temperature: true,
+      airHumidity: false,
+      offline: true,
+    );
+
+    await preferences.save(storage);
+    final restored = NotificationPreferences.fromStorage(storage);
+
+    expect(restored.watering, isFalse);
+    expect(restored.waterLevel, isTrue);
+    expect(restored.soilMoisture, isFalse);
+    expect(restored.temperature, isTrue);
+    expect(restored.airHumidity, isFalse);
+    expect(restored.offline, isTrue);
+  });
+
   testWidgets('shows dashboard and navigates to history', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(
       WeatherStationApp(
         repository: _FakeWeatherRepository(),
@@ -29,14 +59,66 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Dzień dobry!'), findsOneWidget);
-    expect(find.text('Temperatura'), findsOneWidget);
+    expect(find.text('Temperatura'), findsWidgets);
     expect(find.text('STACJA ONLINE'), findsOneWidget);
 
-    await tester.tap(find.text('Historia'));
+    await tester.tap(find.text('Ciśnienie'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Ostatnie pomiary'), findsOneWidget);
+    expect(find.text('Wilgotność powietrza'), findsOneWidget);
+    expect(find.textContaining('Wilgotność gleby'), findsWidgets);
+    expect(find.textContaining('Czas pomiaru'), findsOneWidget);
+    expect(find.text('Ciśnienie [hPa]'), findsOneWidget);
     expect(find.textContaining('Zakres:'), findsOneWidget);
+    expect(find.text('43%'), findsOneWidget);
+    expect(find.text('1012 hPa'), findsWidgets);
+    expect(find.byIcon(Icons.grass_rounded), findsWidgets);
+    expect(find.byIcon(Icons.speed_rounded), findsWidgets);
+  });
+
+  testWidgets('demo mode shows sensors and simulates watering', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WeatherAppShell(
+          repository: MockWeatherRepository(),
+          deviceRepository: MockDeviceRepository(),
+          deviceId: 'SWGT-DEMO',
+          deviceName: 'Roślina demo',
+          darkMode: false,
+          demoMode: true,
+          notificationPreferences: const NotificationPreferences(),
+          onThemeChanged: (_) {},
+          onDemoModeChanged: (_) {},
+          onNotificationPreferencesChanged: (_) {},
+          onRemoveDevice: () async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Czujnik gleby 1'), findsOneWidget);
+    expect(find.text('Czujnik gleby 2'), findsOneWidget);
+    expect(find.text('Poziom wody prawidłowy'), findsOneWidget);
+
+    await tester.tap(find.text('Podlewanie'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Symulacja'), findsOneWidget);
+    final waterButton = find.widgetWithText(FilledButton, 'Podlej');
+    await tester.ensureVisible(waterButton);
+    await tester.tap(waterButton);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(find.text('Zasymulowano pracę pompki.'), findsOneWidget);
+    expect(find.textContaining('Ostatnio podlano:'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('refreshes readings automatically every thirty seconds', (
@@ -53,12 +135,10 @@ void main() {
           deviceName: 'Testowa roślina',
           darkMode: false,
           demoMode: false,
-          notifications: true,
-          offlineAlerts: true,
+          notificationPreferences: const NotificationPreferences(),
           onThemeChanged: (_) {},
           onDemoModeChanged: (_) {},
-          onNotificationsChanged: (_) {},
-          onOfflineAlertsChanged: (_) {},
+          onNotificationPreferencesChanged: (_) {},
           onRemoveDevice: () async {},
         ),
       ),
@@ -83,12 +163,10 @@ void main() {
           deviceName: 'Testowa roślina',
           darkMode: false,
           demoMode: false,
-          notifications: true,
-          offlineAlerts: true,
+          notificationPreferences: const NotificationPreferences(),
           onThemeChanged: (_) {},
           onDemoModeChanged: (_) {},
-          onNotificationsChanged: (_) {},
-          onOfflineAlertsChanged: (_) {},
+          onNotificationPreferencesChanged: (_) {},
           onRemoveDevice: () async {},
         ),
       ),
@@ -111,7 +189,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Dodaj urządzenie SWGT'), findsOneWidget);
+    expect(find.text('Dodaj urządzenie'), findsOneWidget);
     await tester.tap(find.text('Skanuj urządzenia SWGT'));
     await tester.pump();
 
