@@ -9,6 +9,7 @@
 static Adafruit_BMP280 bmp;
 static DHT dht(PIN_DHT, DHTTYPE);
 static bool bmpReady = false;
+RTC_DATA_ATTR static float lastValidHumidity = 50.0f;
 
 #if ENABLE_SOIL_SENSORS
 static float readSoilPercent(int pin) {
@@ -39,7 +40,7 @@ bool initSensors() {
     pinMode(PIN_WATER_LEVEL, INPUT_PULLUP);
 #endif
 
-    bmpReady = bmp.begin(0x76);
+    bmpReady = bmp.begin(0x76) || bmp.begin(0x77);
     if (!bmpReady) {
         return false;
     }
@@ -57,6 +58,7 @@ SensorData readAllSensors() {
     data.temperature = NAN;
     data.pressure = NAN;
     data.humidity = NAN;
+    data.dhtFresh = false;
     data.hasSoil1 = false;
     data.soilMoisture1 = 0.0f;
     data.hasSoil2 = false;
@@ -71,13 +73,20 @@ SensorData readAllSensors() {
     }
 
     for (int attempt = 0; attempt < 3; attempt++) {
-        data.humidity = dht.readHumidity();
-        if (!isnan(data.humidity)) {
+        float h = dht.readHumidity();
+        if (!isnan(h) && h >= 0.0f && h <= 100.0f) {
+            data.humidity = h;
+            data.dhtFresh = true;
+            lastValidHumidity = h;
             break;
         }
         if (attempt < 2) {
-            delay(2000);
+            delay(1200);
         }
+    }
+
+    if (!data.dhtFresh) {
+        data.humidity = lastValidHumidity;
     }
 
 #if ENABLE_SOIL_SENSORS
@@ -94,8 +103,7 @@ SensorData readAllSensors() {
 
     bool tempOk = !isnan(data.temperature) && data.temperature > -40.0f && data.temperature < 85.0f;
     bool presOk = !isnan(data.pressure) && data.pressure > 300.0f && data.pressure < 1200.0f;
-    bool humOk = !isnan(data.humidity) && data.humidity >= 0.0f && data.humidity <= 100.0f;
 
-    data.isValid = bmpReady && tempOk && presOk && humOk;
+    data.isValid = bmpReady && tempOk && presOk;
     return data;
 }

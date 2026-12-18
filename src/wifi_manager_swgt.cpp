@@ -8,6 +8,7 @@
 #include <stdio.h>
 
 static const char* WIFI_PREFS_NS = "swgt_wifi";
+static const char* ID_PREFS_NS = "swgt_id";
 static Ticker wifiBlinker;
 
 static void wifiTick() {
@@ -15,6 +16,23 @@ static void wifiTick() {
 }
 
 String getDeviceId() {
+    Preferences prefs;
+    if (prefs.begin(ID_PREFS_NS, false)) {
+        String saved = prefs.getString("id", "");
+        if (saved.length() >= 8 && saved.startsWith("SWGT-")) {
+            prefs.end();
+            return saved;
+        }
+        uint8_t mac[6] = {0};
+        esp_read_mac(mac, ESP_MAC_WIFI_STA);
+        char buf[16];
+        snprintf(buf, sizeof(buf), "SWGT-%02X%02X", mac[4], mac[5]);
+        String generated = String(buf);
+        prefs.putString("id", generated);
+        prefs.end();
+        return generated;
+    }
+
     uint8_t mac[6] = {0};
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
     char buf[16];

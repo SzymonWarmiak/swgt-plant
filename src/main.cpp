@@ -28,6 +28,8 @@ void setup() {
     String deviceId;
     SensorData sensorData;
     DeviceSettings deviceCfg;
+    bool manualWaterRequested = false;
+    bool wifiOnline = false;
 
     while (state != AppState::Done) {
         switch (state) {
@@ -48,6 +50,9 @@ void setup() {
                 ButtonAction action = readButtonAction();
                 if (action == ButtonAction::FactoryReset) {
                     state = AppState::FactoryReset;
+                } else if (action == ButtonAction::ManualWater) {
+                    manualWaterRequested = true;
+                    state = hasSavedWiFi() ? AppState::ConnectWiFi : AppState::ReadSensors;
                 } else if (action == ButtonAction::BlePairing || !hasSavedWiFi()) {
                     state = AppState::BlePairing;
                 } else {
@@ -66,13 +71,20 @@ void setup() {
 
             case AppState::BlePairing: {
                 bool paired = runBleProvisioning(deviceId, BLE_MAX_ATTEMPTS, BLE_TIMEOUT_MS);
+                wifiOnline = paired;
                 state = paired ? AppState::ReadSensors : AppState::DeepSleep;
                 break;
             }
 
             case AppState::ConnectWiFi: {
-                bool connected = reconnectSavedWiFiWithRetries(WIFI_RECONNECT_RETRIES);
-                state = connected ? AppState::ReadSensors : AppState::DeepSleep;
+                wifiOnline = reconnectSavedWiFiWithRetries(WIFI_RECONNECT_RETRIES);
+                if (wifiOnline) {
+                    state = AppState::ReadSensors;
+                } else if (manualWaterRequested) {
+                    state = AppState::ReadSensors;
+                } else {
+                    state = AppState::DeepSleep;
+                }
                 break;
             }
 
@@ -82,17 +94,22 @@ void setup() {
                 } else {
                     Serial.println("Sensory: OK");
                 }
-                delay(500);
+                delay(1000);
                 sensorData = readAllSensors();
                 if (sensorData.isValid) {
-                    Serial.printf("Odczyt: %.2f C, %.2f hPa, %.2f %%\n",
+                    Serial.printf("Odczyt: %.2f C, %.2f hPa, %.1f %% (%s) | Gleba: %.0f%% / %.0f%% | Woda: %s\n",
                                   sensorData.temperature,
                                   sensorData.pressure,
-                                  sensorData.humidity);
+                                  sensorData.humidity,
+                                  sensorData.dhtFresh ? "DHT OK" : "DHT fallback",
+                                  sensorData.soilMoisture1,
+                                  sensorData.soilMoisture2,
+                                  sensorData.waterLevelOk ? "OK" : "BRAK");
                 } else {
-                    Serial.println("Odczyt: Nieprawidłowe dane (NaN)");
+                    Serial.println("Odczyt: Nieprawidłowe dane (BMP280 NaN)");
                 }
-                state = AppState::SyncCloud;
+                state = wifiOnline ? AppState::SyncCloud
+                                   : (manualWaterRequested ? AppState::Watering : AppState::DeepSleep);
                 break;
             }
 
@@ -104,7 +121,7 @@ void setup() {
                         blinkLed(1, 400, 100);
                     }
                 }
-                state = shouldWaterNow(deviceCfg, sensorData)
+                state = (manualWaterRequested || shouldWaterNow(deviceCfg, sensorData))
                             ? AppState::Watering
                             : AppState::DeepSleep;
                 break;
@@ -112,10 +129,15 @@ void setup() {
 
             case AppState::Watering: {
                 if (hasEnoughWater(sensorData)) {
-                    executeWatering(deviceCfg.waterDurationSec);
-                    if (reportWateringDone(deviceId, deviceCfg)) {
-                        Serial.println("Supabase: Zaktualizowano stan podlewania.");
+                    int durationSec = deviceCfg.valid ? deviceCfg.waterDurationSec : 5;
+                    if (wifiOnline && deviceCfg.valid) {
+                        if (reportWateringDone(deviceId, deviceCfg)) {
+                            Serial.println("Supabase: Zaktualizowano stan podlewania.");
+                        }
                     }
+                    disconnectWiFi();
+                    wifiOnline = false;
+                    executeWatering(durationSec);
                 } else {
                     Serial.println("Podlewanie: Brak wody w zbiorniku.");
                 }

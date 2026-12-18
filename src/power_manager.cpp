@@ -25,6 +25,9 @@ void enterDeepSleep(uint64_t sleepSeconds) {
     Serial.flush();
 
     esp_sleep_enable_timer_wakeup(sleepSeconds * US_TO_S_FACTOR);
-    esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_BUTTON, ESP_GPIO_WAKEUP_GPIO_LOW);
+    esp_deep_sleep_enable_gpio_wakeup(
+        (1ULL << PIN_BUTTON) | (1ULL << PIN_BUTTON_WATER),
+        ESP_GPIO_WAKEUP_GPIO_LOW
+    );
     esp_deep_sleep_start();
 }

@@ -37,16 +37,32 @@ void executeWatering(int durationSec) {
     if (durationSec < PUMP_MIN_SEC) durationSec = PUMP_MIN_SEC;
     if (durationSec > PUMP_MAX_SEC) durationSec = PUMP_MAX_SEC;
 
-    Serial.printf("Podlewanie: Pompka GPIO %d na %d s\n", PIN_PUMP, durationSec);
-    digitalWrite(PIN_PUMP, HIGH);
+    Serial.printf("Podlewanie: Soft-Start PWM GPIO %d na %d s\n", PIN_PUMP, durationSec);
+    const int pwmChannel = 0;
+    ledcSetup(pwmChannel, 1000, 8);
+    ledcAttachPin(PIN_PUMP, pwmChannel);
 
     unsigned long startMs = millis();
     unsigned long durationMs = (unsigned long)durationSec * 1000UL;
+
+    for (int step = 0; step <= 20; step++) {
+        int duty = 50 + ((255 - 50) * step) / 20;
+        ledcWrite(pwmChannel, (uint32_t)duty);
+        if (step % 8 == 0) {
+            toggleLed();
+        }
+        delay(30);
+    }
+
+    ledcWrite(pwmChannel, 255);
     while (millis() - startMs < durationMs) {
         toggleLed();
         delay(250);
     }
 
+    ledcWrite(pwmChannel, 0);
+    ledcDetachPin(PIN_PUMP);
+    pinMode(PIN_PUMP, OUTPUT);
     digitalWrite(PIN_PUMP, LOW);
     setLed(true);
     Serial.println("Podlewanie: Zakończono.");

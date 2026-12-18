@@ -6,6 +6,7 @@
 enum class ButtonAction {
     None,
     ShortPress,
+    ManualWater,
     BlePairing,
     FactoryReset
 };

@@ -7,19 +7,21 @@
 #define PIN_SOIL_2        1
 #define PIN_DHT           2
 #define PIN_BUTTON        3
+#define PIN_BUTTON_WATER  4
 #define PIN_PUMP          5
 #define PIN_WATER_LEVEL   7
 #define PIN_I2C_SDA       8
 #define PIN_I2C_SCL       9
 #define PIN_LED_STATUS    10
 
-#define ENABLE_SOIL_SENSORS        0
-#define ENABLE_WATER_LEVEL_SENSOR  0
+#define ENABLE_SOIL_SENSORS        1
+#define ENABLE_WATER_LEVEL_SENSOR  1
 
 #define SOIL_ADC_DRY               3200
 #define SOIL_ADC_WET               1300
 
 #define SLEEP_TIME_SEC             1800ULL
+#define HOLD_MANUAL_WATER_MS       1500UL
 #define HOLD_BLE_MS                3000UL
 #define HOLD_FACTORY_RESET_MS      10000UL
 

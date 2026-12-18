@@ -7,6 +7,7 @@ struct SensorData {
     float temperature;
     float pressure;
     float humidity;
+    bool dhtFresh;
     bool hasSoil1;
     float soilMoisture1;
     bool hasSoil2;
