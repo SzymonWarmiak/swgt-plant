@@ -10,7 +10,9 @@ create index if not exists measurements_device_created_idx
 create table if not exists public.devices (
   device_id text primary key,
   name text not null,
+  device_type text not null default 'plant_station',
   share_code text unique,
+  sleep_interval_min integer not null default 30 check (sleep_interval_min between 1 and 1440),
   auto_water_enabled boolean not null default false,
   moisture_threshold integer not null default 35 check (moisture_threshold between 0 and 100),
   water_duration_sec integer not null default 5 check (water_duration_sec between 1 and 15),
@@ -21,7 +23,9 @@ create table if not exists public.devices (
 );
 
 alter table public.devices
-  add column if not exists share_code text unique;
+  add column if not exists share_code text unique,
+  add column if not exists device_type text not null default 'plant_station',
+  add column if not exists sleep_interval_min integer not null default 30 check (sleep_interval_min between 1 and 1440);
 
 alter table public.measurements enable row level security;
 alter table public.devices enable row level security;

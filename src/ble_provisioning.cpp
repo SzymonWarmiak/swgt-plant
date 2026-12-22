@@ -3,18 +3,122 @@
 #include "button_led.h"
 #include "debug_telemetry.h"
 #include "pins.h"
+#include <WiFi.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
 #include <BLE2902.h>
 
 static volatile bool credentialsReceived = false;
+static volatile bool rescanRequested = false;
 static volatile bool clientConnectedEvent = false;
 static volatile bool clientDisconnectedEvent = false;
 static volatile int lastRxBytes = 0;
 static String rxBuffer = "";
 static String pendingPayload = "";
 static BLECharacteristic* statusChar = nullptr;
+static BLECharacteristic* wifiScanChar = nullptr;
+
+static String escapeJsonBle(const String& input) {
+    String out;
+    out.reserve(input.length() + 4);
+    for (size_t i = 0; i < input.length(); i++) {
+        char c = input[i];
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if ((unsigned char)c >= 0x20) {
+            out += c;
+        }
+    }
+    return out;
+}
+
+static String scanWifiNetworksCompactJson() {
+    WiFi.mode(WIFI_STA);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+    WiFi.disconnect(false);
+    delay(100);
+
+    int found = WiFi.scanNetworks(false, false);
+    if (found <= 0) {
+        WiFi.scanDelete();
+        WiFi.mode(WIFI_OFF);
+        delay(50);
+        return "[]";
+    }
+
+    const int maxUnique = 10;
+    String ssids[maxUnique];
+    int rssis[maxUnique];
+    int uniqueCount = 0;
+
+    for (int i = 0; i < found; i++) {
+        String ssid = WiFi.SSID(i);
+        ssid.trim();
+        if (ssid.length() == 0) continue;
+        int rssi = WiFi.RSSI(i);
+
+        int existingIdx = -1;
+        for (int j = 0; j < uniqueCount; j++) {
+            if (ssids[j] == ssid) {
+                existingIdx = j;
+                break;
+            }
+        }
+
+        if (existingIdx != -1) {
+            if (rssi > rssis[existingIdx]) {
+                rssis[existingIdx] = rssi;
+            }
+        } else if (uniqueCount < maxUnique) {
+            ssids[uniqueCount] = ssid;
+            rssis[uniqueCount] = rssi;
+            uniqueCount++;
+        } else {
+            int weakest = 0;
+            for (int j = 1; j < uniqueCount; j++) {
+                if (rssis[j] < rssis[weakest]) weakest = j;
+            }
+            if (rssi > rssis[weakest]) {
+                ssids[weakest] = ssid;
+                rssis[weakest] = rssi;
+            }
+        }
+    }
+
+    for (int i = 0; i < uniqueCount; i++) {
+        for (int j = i + 1; j < uniqueCount; j++) {
+            if (rssis[j] > rssis[i]) {
+                int tmpR = rssis[i];
+                rssis[i] = rssis[j];
+                rssis[j] = tmpR;
+                String tmpS = ssids[i];
+                ssids[i] = ssids[j];
+                ssids[j] = tmpS;
+            }
+        }
+    }
+
+    String json = "[";
+    for (int i = 0; i < uniqueCount; i++) {
+        String entry = String(i > 0 ? "," : "") +
+                       "{\"s\":\"" + escapeJsonBle(ssids[i]) +
+                       "\",\"r\":" + String(rssis[i]) + "}";
+        if (json.length() + entry.length() + 1 > 460) {
+            break;
+        }
+        json += entry;
+    }
+    json += "]";
+
+    WiFi.scanDelete();
+    WiFi.mode(WIFI_OFF);
+    delay(50);
+
+    Serial.printf("BLE: Zeskanowano %d sieci Wi-Fi 2.4 GHz (%d B)\n", uniqueCount, (int)json.length());
+    return json;
+}
 
 static String extractJsonString(const String& json, const String& key) {
     String pattern = "\"" + key + "\"";
@@ -78,6 +182,18 @@ class WifiConfigCallbacks : public BLECharacteristicCallbacks {
     }
 };
 
+class WifiScanCallbacks : public BLECharacteristicCallbacks {
+    void onWrite(BLECharacteristic* pCharacteristic) override {
+        std::string val = pCharacteristic->getValue();
+        if (val.empty()) return;
+        String cmd(val.c_str(), val.size());
+        cmd.trim();
+        if (cmd == "SCAN") {
+            rescanRequested = true;
+        }
+    }
+};
+
 class ProvisioningServerCallbacks : public BLEServerCallbacks {
     void onConnect(BLEServer* pServer) override {
         rxBuffer = "";
@@ -93,19 +209,23 @@ class ProvisioningServerCallbacks : public BLEServerCallbacks {
 
 bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long timeoutMs) {
     credentialsReceived = false;
+    rescanRequested = false;
     clientConnectedEvent = false;
     clientDisconnectedEvent = false;
     lastRxBytes = 0;
     rxBuffer = "";
     pendingPayload = "";
     statusChar = nullptr;
+    wifiScanChar = nullptr;
+
+    String cachedWifiJson = scanWifiNetworksCompactJson();
 
     Serial.printf("BLE: Tryb parowania (%s, max %d prób)\n", deviceId.c_str(), maxAttempts);
     dbgEmitBle("advertising", deviceId, 0);
 
     BLEDevice::init(deviceId.c_str());
     BLEDevice::setPower(ESP_PWR_LVL_N0);
-    BLEDevice::setMTU(185);
+    BLEDevice::setMTU(512);
 
     BLEServer* server = BLEDevice::createServer();
     static ProvisioningServerCallbacks serverCb;
@@ -117,7 +237,7 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
         BLE_CHAR_INFO_UUID,
         BLECharacteristic::PROPERTY_READ
     );
-    String infoJson = "{\"device_id\":\"" + deviceId + "\",\"fw\":\"1.0\"}";
+    String infoJson = "{\"device_id\":\"" + deviceId + "\",\"type\":\"plant_station\",\"fw\":\"1.1\"}";
     infoChar->setValue(std::string(infoJson.c_str()));
 
     BLECharacteristic* wifiChar = service->createCharacteristic(
@@ -133,6 +253,14 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
     );
     statusChar->addDescriptor(new BLE2902());
     statusChar->setValue("READY");
+
+    wifiScanChar = service->createCharacteristic(
+        BLE_CHAR_WIFI_SCAN_UUID,
+        BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR
+    );
+    static WifiScanCallbacks wifiScanCb;
+    wifiScanChar->setCallbacks(&wifiScanCb);
+    wifiScanChar->setValue(std::string(cachedWifiJson.c_str()));
 
     service->start();
 
@@ -172,6 +300,14 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
             clientDisconnectedEvent = false;
             Serial.println("BLE: Klient rozłączony.");
             dbgEmitBle("disconnected", deviceId, failedAttempts);
+        }
+
+        if (rescanRequested) {
+            rescanRequested = false;
+            String refreshed = scanWifiNetworksCompactJson();
+            if (wifiScanChar != nullptr) {
+                wifiScanChar->setValue(std::string(refreshed.c_str()));
+            }
         }
 
         if (lastRxBytes > 0) {
@@ -231,6 +367,7 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
     BLEDevice::stopAdvertising();
     BLEDevice::deinit(true);
     statusChar = nullptr;
+    wifiScanChar = nullptr;
 
     if (!provisioned) {
         Serial.println("BLE: Parowanie przerwane — przechodzę w uśpienie.");

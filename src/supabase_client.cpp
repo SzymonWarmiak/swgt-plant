@@ -141,6 +141,8 @@ static bool registerDevice(const String& deviceId) {
 
     String payload = "{\"device_id\":\"" + deviceId + "\"" +
                      ",\"name\":\"Doniczka " + deviceId + "\"" +
+                     ",\"device_type\":\"plant_station\"" +
+                     ",\"sleep_interval_min\":" + String(SLEEP_DEFAULT_MINUTES) +
                      ",\"auto_water_enabled\":false" +
                      ",\"moisture_threshold\":35" +
                      ",\"water_duration_sec\":5" +
@@ -202,6 +204,8 @@ bool uploadMeasurement(const String& deviceId, const SensorData& data) {
 DeviceSettings fetchOrRegisterDevice(const String& deviceId) {
     DeviceSettings settings;
     settings.valid = false;
+    settings.deviceType = "plant_station";
+    settings.sleepIntervalMin = SLEEP_DEFAULT_MINUTES;
     settings.autoWaterEnabled = false;
     settings.moistureThreshold = 35;
     settings.waterDurationSec = 5;
@@ -256,6 +260,14 @@ DeviceSettings fetchOrRegisterDevice(const String& deviceId) {
     }
 
     settings.valid = true;
+    String parsedType = extractJsonRaw(body, "device_type");
+    if (parsedType.length() > 0 && parsedType != "null") {
+        settings.deviceType = parsedType;
+    }
+    int sleepMin = extractJsonInt(body, "sleep_interval_min", SLEEP_DEFAULT_MINUTES);
+    if (sleepMin < SLEEP_MIN_MINUTES) sleepMin = SLEEP_MIN_MINUTES;
+    if (sleepMin > SLEEP_MAX_MINUTES) sleepMin = SLEEP_MAX_MINUTES;
+    settings.sleepIntervalMin = sleepMin;
     settings.autoWaterEnabled = extractJsonBool(body, "auto_water_enabled", false);
     settings.moistureThreshold = extractJsonInt(body, "moisture_threshold", 35);
     int duration = extractJsonInt(body, "water_duration_sec", 5);

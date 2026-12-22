@@ -248,6 +248,8 @@ class SwgtDebugApp(tk.Tk):
 
         self.flash_btn = ttk.Button(flash_row, text="Wgraj (Build + Flash)", style="Success.TButton", command=lambda: self._start_pio(upload=True))
         self.flash_btn.pack(side="left", padx=4)
+        self.clean_btn = ttk.Button(flash_row, text="Clean Start (Produkt)", style="Warn.TButton", command=self._start_clean_product)
+        self.clean_btn.pack(side="left", padx=4)
         self.build_btn = ttk.Button(flash_row, text="Kompiluj", command=lambda: self._start_pio(upload=False))
         self.build_btn.pack(side="left", padx=4)
 
@@ -571,10 +573,18 @@ class SwgtDebugApp(tk.Tk):
         val = self.port_var.get().strip()
         return val.split(" ")[0] if val else ""
 
-    def _start_pio(self, upload=True):
+    def _start_clean_product(self):
+        if self.targets:
+            self.target_var.set(self.targets[0]["label"])
+            self._on_target_change()
+        self.mode_var.set("PRODUKT")
+        self.no_sleep_var.set(False)
+        self._start_pio(upload=True, erase_first=True, forced_env="esp32-c3-devkitm-1")
+
+    def _start_pio(self, upload=True, erase_first=False, forced_env=None):
         if self.flashing:
             return
-        env = self._selected_env()
+        env = forced_env or self._selected_env()
         port = self._selected_port_name()
         if upload and not port:
             self._append_log("Wybierz lub wpisz port COM (np. COM12) przed wgraniem!", "err")
@@ -589,19 +599,18 @@ class SwgtDebugApp(tk.Tk):
 
         self.flashing = True
         self.flash_btn.config(state="disabled")
+        self.clean_btn.config(state="disabled")
         self.build_btn.config(state="disabled")
         self.connect_btn.config(state="disabled")
-        self.flash_status_lbl.config(text=f"{'Wgrywanie' if upload else 'Kompilacja'} [{env}]...")
+        action_lbl = "Clean Start (Erase + Flash)" if erase_first else ("Wgrywanie" if upload else "Kompilacja")
+        self.flash_status_lbl.config(text=f"{action_lbl} [{env}]...")
         self.flash_bar.pack(fill="x", pady=(8, 0))
         self.flash_bar.start(12)
 
-        t = threading.Thread(target=self._pio_worker, args=(env, port, upload, was_connected), daemon=True)
+        t = threading.Thread(target=self._pio_worker, args=(env, port, upload, erase_first, was_connected), daemon=True)
         t.start()
 
-    def _pio_worker(self, env, port, upload, reconnect_after):
-        cmd = [self.pio_exe, "run", "-e", env]
-        if upload:
-            cmd += ["--target", "upload", "--upload-port", port]
+    def _run_pio_step(self, cmd):
         self.rx_queue.put(("log", f"=== Uruchamiam: {' '.join(cmd)} ===", "fsm"))
         try:
             proc = subprocess.Popen(
@@ -619,32 +628,55 @@ class SwgtDebugApp(tk.Tk):
                 if not line:
                     continue
                 tag = "pio"
-                if "SUCCESS" in line or "Hash of data verified" in line:
+                if "SUCCESS" in line or "Hash of data verified" in line or "Chip erase completed" in line:
                     tag = "sens"
                 elif "FAILED" in line or "Error" in line or "fatal" in line.lower():
                     tag = "err"
-                elif "Writing at" in line or "Uploading" in line:
+                elif "Writing at" in line or "Uploading" in line or "Erasing" in line:
                     tag = "wifi"
                 self.rx_queue.put(("log", line, tag))
-            rc = proc.wait()
+            return proc.wait()
         except Exception as exc:
             self.rx_queue.put(("log", f"Blad uruchamiania PlatformIO: {exc}", "err"))
-            rc = 1
+            return 1
 
-        self.rx_queue.put(("pio_done", rc, (env, port, upload, reconnect_after)))
+    def _pio_worker(self, env, port, upload, erase_first, reconnect_after):
+        rc = 0
+        if erase_first and upload:
+            self.rx_queue.put(("log", "=== CLEAN START [1/2]: Czyszczenie pamieci Flash / NVS (kasowanie Wi-Fi i ustawien) ===", "pump"))
+            erase_cmd = [self.pio_exe, "run", "-e", env, "--target", "erase", "--upload-port", port]
+            rc = self._run_pio_step(erase_cmd)
+            if rc == 0:
+                self.rx_queue.put(("log", "=== Flash wyczyszczony. Czekam 1.5s przed wgraniem czystego firmware... ===", "sens"))
+                time.sleep(1.5)
+
+        if rc == 0:
+            if erase_first:
+                self.rx_queue.put(("log", "=== CLEAN START [2/2]: Wgrywanie czystego firmware PRODUKT (Deep Sleep, brak Wi-Fi) ===", "fsm"))
+            cmd = [self.pio_exe, "run", "-e", env]
+            if upload:
+                cmd += ["--target", "upload", "--upload-port", port]
+            rc = self._run_pio_step(cmd)
+
+        self.rx_queue.put(("pio_done", rc, (env, port, upload, erase_first, reconnect_after)))
 
     def _on_pio_done(self, rc, meta):
-        env, port, upload, reconnect_after = meta
+        env, port, upload, erase_first, reconnect_after = meta
         self.flashing = False
         self.flash_bar.stop()
         self.flash_bar.pack_forget()
         self.flash_btn.config(state="normal")
+        self.clean_btn.config(state="normal")
         self.build_btn.config(state="normal")
         self.connect_btn.config(state="normal")
 
         if rc == 0:
-            self.flash_status_lbl.config(text=f"OK: {env}")
-            self._append_log(f"=== ZAKONCZONO SUKCESEM ({env}) ===", "sens")
+            self.flash_status_lbl.config(text=f"OK (Clean): {env}" if erase_first else f"OK: {env}")
+            if erase_first:
+                self.saved_ssid = ""
+                self._append_log(f"=== CLEAN START ZAKONCZONY ({env}) - zero zapisanego Wi-Fi, plytka startuje w trybie parowania BLE ===", "sens")
+            else:
+                self._append_log(f"=== ZAKONCZONO SUKCESEM ({env}) ===", "sens")
             if upload:
                 if env == "esp32-c3-debug":
                     self.no_sleep_var.set(True)
@@ -656,7 +688,7 @@ class SwgtDebugApp(tk.Tk):
                 self.after(400, lambda: self._connect_port(port))
         else:
             self.flash_status_lbl.config(text=f"BLAD ({rc})")
-            self._append_log(f"=== BLAD KOMPILACJI/WGRYWANIA (kod {rc}). Jesli ESP32 spalo: przytrzymaj BOOT, kliknij RST, pusc BOOT i kliknij Wgraj. ===", "err")
+            self._append_log(f"=== BLAD KOMPILACJI/WGRYWANIA (kod {rc}). Jesli ESP32 spalo: przytrzymaj BOOT, kliknij RST, pusc BOOT i kliknij ponownie. ===", "err")
 
     def _connect_port(self, port):
         if self.flashing or not port:
@@ -855,7 +887,7 @@ class SwgtDebugApp(tk.Tk):
             lines.append(f"[{'PASS' if dht_ok else 'WARN'}] DHT11 (wilgotnosc powietrza)   : {self.last_sensors.get('hum',0):.1f}% ({'swiezy odczyt' if dht_ok else 'fallback RTC'})")
             lines.append(f"[PASS] Czujnik gleby #1 (J2 GPIO0)  : {s1:.1f}% (ADC raw={s1r})")
             lines.append(f"[PASS] Czujnik gleby #2 (J3 GPIO1)  : {s2:.1f}% (ADC raw={s2r})")
-            lines.append(f"[{'PASS' if w_ok else 'WARN'}] Poziom wody (J4 GPIO7)         : {'WODA OK (LOW)' if w_ok else 'BRAK WODY / OTWARTY (HIGH)'}")
+            lines.append(f"[{'PASS' if w_ok else 'WARN'}] Poziom wody (J4 GPIO7)         : {'WODA OK (HIGH)' if w_ok else 'BRAK WODY / ZWARTY (LOW)'}")
         else:
             lines.append("[INFO] Czujniki                     : brak odczytu w tej sesji")
 
@@ -1039,7 +1071,7 @@ class SwgtDebugApp(tk.Tk):
             self.s_vars["hum"].set(f"{data.get('hum', 0):.1f} % ({'DHT11 OK' if dht_fresh else 'RTC fallback'})")
             self.s_lbls["hum"].config(fg=GREEN if dht_fresh else ORANGE)
             w_ok = data.get("waterOk", False)
-            self.s_vars["water"].set("WODA OK (LOW)" if w_ok else "BRAK WODY (HIGH)")
+            self.s_vars["water"].set("WODA OK (HIGH)" if w_ok else "BRAK WODY (LOW)")
             self.s_lbls["water"].config(fg=GREEN if w_ok else RED)
 
             s1 = float(data.get("soil1", 0))
@@ -1088,8 +1120,8 @@ class SwgtDebugApp(tk.Tk):
         elif t == "cfg":
             self.last_cfg = data
             summary = (
-                f"valid={data.get('valid')} | auto={data.get('auto')} | prog={data.get('thr')}% | "
-                f"czas={data.get('dur')}s | water_now={data.get('pending')} | co={data.get('intH')}h"
+                f"valid={data.get('valid')} | sleep={data.get('sleepMin', 30)}m | auto={data.get('auto')} | "
+                f"prog={data.get('thr')}% | czas={data.get('dur')}s | water_now={data.get('pending')} | co={data.get('intH')}h"
             )
             self._append_log(f"[USTAWIENIA APKI] {summary}", "cloud")
 

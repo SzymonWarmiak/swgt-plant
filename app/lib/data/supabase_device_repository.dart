@@ -39,6 +39,8 @@ class SupabaseDeviceRepository implements DeviceRepository {
         body: jsonEncode({
           'device_id': normalizedId,
           'name': trimmedName,
+          'device_type': 'plant_station',
+          'sleep_interval_min': 30,
           'share_code': _generateShareCode(),
           'auto_water_enabled': false,
           'moisture_threshold': 35,

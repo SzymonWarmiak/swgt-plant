@@ -10,6 +10,7 @@
 
 static const char* WIFI_PREFS_NS = "swgt_wifi";
 static const char* ID_PREFS_NS = "swgt_id";
+static const char* CFG_PREFS_NS = "swgt_cfg";
 static Ticker wifiBlinker;
 
 static void wifiTick() {
@@ -75,6 +76,30 @@ void clearWiFi() {
     Preferences prefs;
     if (prefs.begin(WIFI_PREFS_NS, false)) {
         prefs.clear();
+        prefs.end();
+    }
+}
+
+int loadSleepMinutes() {
+    Preferences prefs;
+    if (!prefs.begin(CFG_PREFS_NS, true)) {
+        return SLEEP_DEFAULT_MINUTES;
+    }
+    int minutes = prefs.getInt("sleep_min", SLEEP_DEFAULT_MINUTES);
+    prefs.end();
+    if (minutes < SLEEP_MIN_MINUTES) minutes = SLEEP_MIN_MINUTES;
+    if (minutes > SLEEP_MAX_MINUTES) minutes = SLEEP_MAX_MINUTES;
+    return minutes;
+}
+
+void saveSleepMinutes(int minutes) {
+    if (minutes < SLEEP_MIN_MINUTES) minutes = SLEEP_MIN_MINUTES;
+    if (minutes > SLEEP_MAX_MINUTES) minutes = SLEEP_MAX_MINUTES;
+    Preferences prefs;
+    if (prefs.begin(CFG_PREFS_NS, false)) {
+        if (prefs.getInt("sleep_min", -1) != minutes) {
+            prefs.putInt("sleep_min", minutes);
+        }
         prefs.end();
     }
 }

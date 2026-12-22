@@ -30,6 +30,7 @@ class WeatherAppShell extends StatefulWidget {
     required this.onDemoModeChanged,
     required this.onNotificationPreferencesChanged,
     required this.onRemoveDevice,
+    this.onBackToHub,
   });
 
   final WeatherRepository repository;
@@ -43,6 +44,7 @@ class WeatherAppShell extends StatefulWidget {
   final ValueChanged<bool> onDemoModeChanged;
   final ValueChanged<NotificationPreferences> onNotificationPreferencesChanged;
   final Future<void> Function() onRemoveDevice;
+  final VoidCallback? onBackToHub;
 
   @override
   State<WeatherAppShell> createState() => _WeatherAppShellState();
@@ -55,6 +57,7 @@ class _WeatherAppShellState extends State<WeatherAppShell>
   int _selectedIndex = 0;
   HistoryMetric _historyMetric = HistoryMetric.temperature;
   List<WeatherReading>? _readings;
+  DeviceConfig? _deviceConfig;
   String? _error;
   Timer? _refreshTimer;
   bool _refreshInProgress = false;
@@ -64,6 +67,7 @@ class _WeatherAppShellState extends State<WeatherAppShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadReadings();
+    _loadDeviceConfig();
     _startTimer();
   }
 
@@ -73,8 +77,10 @@ class _WeatherAppShellState extends State<WeatherAppShell>
     if (oldWidget.repository.runtimeType != widget.repository.runtimeType ||
         oldWidget.deviceId != widget.deviceId) {
       _readings = null;
+      _deviceConfig = null;
       _error = null;
       _loadReadings();
+      _loadDeviceConfig();
     }
   }
 
@@ -82,6 +88,7 @@ class _WeatherAppShellState extends State<WeatherAppShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _loadReadings();
+      _loadDeviceConfig();
       _startTimer();
     } else {
       _refreshTimer?.cancel();
@@ -99,6 +106,17 @@ class _WeatherAppShellState extends State<WeatherAppShell>
       _historyMetric = metric;
       _selectedIndex = 1;
     });
+  }
+
+  Future<void> _loadDeviceConfig() async {
+    try {
+      final config = await widget.deviceRepository.getDevice(widget.deviceId);
+      if (mounted) {
+        setState(() => _deviceConfig = config);
+      }
+    } on Object {
+      return;
+    }
   }
 
   Future<void> _loadReadings() async {
@@ -138,11 +156,12 @@ class _WeatherAppShellState extends State<WeatherAppShell>
 
   Future<void> _evaluateAlerts(WeatherReading latest) async {
     final prefs = await SharedPreferences.getInstance();
-    DeviceConfig? config;
+    DeviceConfig? config = _deviceConfig;
     try {
       config = await widget.deviceRepository.getDevice(widget.deviceId);
+      if (mounted) setState(() => _deviceConfig = config);
     } on DeviceRepositoryException {
-      config = null;
+      config = _deviceConfig;
     }
     await PlantNotificationService.evaluateAndNotify(
       prefs: prefs,
@@ -199,6 +218,7 @@ class _WeatherAppShellState extends State<WeatherAppShell>
         message: _error!,
         actionLabel: 'Spróbuj ponownie',
         onAction: _loadReadings,
+        onBackToHub: widget.onBackToHub,
       );
     }
     if (_readings == null && _selectedIndex < 2) {
@@ -208,6 +228,7 @@ class _WeatherAppShellState extends State<WeatherAppShell>
     }
 
     final readings = _readings ?? const <WeatherReading>[];
+    final sleepIntervalMin = _deviceConfig?.sleepIntervalMin ?? 30;
     return IndexedStack(
       index: _selectedIndex,
       children: [
@@ -215,18 +236,24 @@ class _WeatherAppShellState extends State<WeatherAppShell>
             ? _MessageState(
                 icon: Icons.query_stats_rounded,
                 title: 'Brak pomiarów',
-                message: 'Urządzenie nie wysłało jeszcze danych. Wciśnij przycisk na obudowie lub poczekaj na kolejny cykl.',
+                message:
+                    'Urządzenie nie wysłało jeszcze danych. Wciśnij przycisk na obudowie lub poczekaj na kolejny cykl.',
                 actionLabel: 'Odśwież',
                 onAction: _loadReadings,
+                onBackToHub: widget.onBackToHub,
               )
             : DashboardPage(
                 readings: readings,
                 deviceName: widget.deviceName,
                 deviceId: widget.deviceId,
-                onRefresh: _loadReadings,
+                onRefresh: () async {
+                  await Future.wait([_loadReadings(), _loadDeviceConfig()]);
+                },
                 darkMode: widget.darkMode,
                 onThemeChanged: widget.onThemeChanged,
                 onOpenHistory: _openHistory,
+                sleepIntervalMin: sleepIntervalMin,
+                onBackToHub: widget.onBackToHub,
               ),
         HistoryPage(readings: readings, selectedMetric: _historyMetric),
         WateringPage(
@@ -248,6 +275,16 @@ class _WeatherAppShellState extends State<WeatherAppShell>
           onNotificationPreferencesChanged:
               widget.onNotificationPreferencesChanged,
           onRemoveDevice: widget.onRemoveDevice,
+          sleepIntervalMin: sleepIntervalMin,
+          onSleepIntervalChanged: (minutes) {
+            final current = _deviceConfig;
+            if (current != null) {
+              setState(
+                () =>
+                    _deviceConfig = current.copyWith(sleepIntervalMin: minutes),
+              );
+            }
+          },
         ),
       ],
     );
@@ -261,6 +298,7 @@ class _MessageState extends StatelessWidget {
     required this.message,
     required this.actionLabel,
     required this.onAction,
+    this.onBackToHub,
   });
 
   final IconData icon;
@@ -268,6 +306,7 @@ class _MessageState extends StatelessWidget {
   final String message;
   final String actionLabel;
   final Future<void> Function() onAction;
+  final VoidCallback? onBackToHub;
 
   @override
   Widget build(BuildContext context) {
@@ -291,6 +330,14 @@ class _MessageState extends StatelessWidget {
               icon: const Icon(Icons.refresh_rounded),
               label: Text(actionLabel),
             ),
+            if (onBackToHub != null) ...[
+              const SizedBox(height: 10),
+              TextButton.icon(
+                onPressed: onBackToHub,
+                icon: const Icon(Icons.arrow_back_rounded),
+                label: const Text('Wróć do listy urządzeń'),
+              ),
+            ],
           ],
         ),
       ),

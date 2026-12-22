@@ -34,6 +34,7 @@ void setup() {
     bool wifiOnline = false;
     bool sensorsInitialized = false;
     bool nextStateOnIdle = false;
+    int sleepMinutes = loadSleepMinutes();
 
     while (state != AppState::Done) {
         dbgPollCommand();
@@ -152,6 +153,10 @@ void setup() {
             case AppState::SyncCloud: {
                 dbgEmitState("SyncCloud", "Synchronizacja z chmurą");
                 deviceCfg = fetchOrRegisterDevice(deviceId);
+                if (deviceCfg.valid) {
+                    sleepMinutes = deviceCfg.sleepIntervalMin;
+                    saveSleepMinutes(sleepMinutes);
+                }
                 if (sensorData.isValid) {
                     if (uploadMeasurement(deviceId, sensorData)) {
                         Serial.println("Supabase: Pomiar zapisany.");
@@ -250,9 +255,10 @@ void setup() {
                     state = AppState::DebugIdle;
                     break;
                 }
-                dbgEmitState("DeepSleep", "Usypianie na 30 min");
+                String sleepMsg = "Usypianie na " + String(sleepMinutes) + " min";
+                dbgEmitState("DeepSleep", sleepMsg.c_str());
                 disconnectWiFi();
-                enterDeepSleep(SLEEP_TIME_SEC);
+                enterDeepSleep((uint64_t)sleepMinutes * 60ULL);
                 state = AppState::Done;
                 break;
             }

@@ -10,9 +10,11 @@ import 'data/supabase_weather_repository.dart';
 import 'data/weather_repository.dart';
 import 'models/device_config.dart';
 import 'models/notification_preferences.dart';
+import 'models/saved_device.dart';
 import 'services/background_sync_service.dart';
 import 'services/plant_notification_service.dart';
 import 'ui/app_theme.dart';
+import 'ui/pages/device_hub_page.dart';
 import 'ui/pages/onboarding_page.dart';
 import 'ui/weather_app_shell.dart';
 
@@ -48,10 +50,11 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
   bool _ready = false;
   bool _darkMode = false;
   bool _demoMode = false;
+  bool _addingDevice = false;
   NotificationPreferences _notificationPreferences =
       const NotificationPreferences();
-  String? _deviceId;
-  String? _deviceName;
+  List<SavedDevice> _devices = const [];
+  SavedDevice? _activeDevice;
 
   DeviceRepository get _deviceRepository =>
       widget.deviceRepository ??
@@ -72,6 +75,26 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
 
   Future<void> _loadPreferences() async {
     final preferences = await SharedPreferences.getInstance();
+    var devices = SavedDevice.loadFromPrefs(preferences);
+    SavedDevice? activeDevice;
+
+    final initialId = widget.initialDeviceId?.trim().toUpperCase();
+    if (initialId != null && initialId.isNotEmpty) {
+      final existing = devices.where((d) => d.deviceId == initialId).toList();
+      if (existing.isNotEmpty) {
+        activeDevice = existing.first;
+      } else {
+        final created = SavedDevice(
+          deviceId: initialId,
+          name: preferences.getString('device_name') ?? initialId,
+        );
+        devices = [...devices, created];
+        activeDevice = created;
+      }
+    } else if (devices.isNotEmpty) {
+      await SavedDevice.saveToPrefs(preferences, devices);
+    }
+
     if (!mounted) return;
     setState(() {
       _preferences = preferences;
@@ -80,30 +103,67 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
       _notificationPreferences = NotificationPreferences.fromStorage(
         preferences,
       );
-      _deviceId = widget.initialDeviceId ?? preferences.getString('device_id');
-      _deviceName = preferences.getString('device_name');
+      _devices = devices;
+      _activeDevice = activeDevice;
       _ready = true;
     });
   }
 
   Future<void> _connectDevice(DeviceConfig device) async {
-    await _preferences?.setString('device_id', device.deviceId);
-    await _preferences?.setString('device_name', device.name);
+    final saved = SavedDevice(
+      deviceId: device.deviceId.trim().toUpperCase(),
+      name: device.name.trim(),
+      deviceType: device.deviceType,
+    );
+    final updated = <SavedDevice>[
+      for (final item in _devices)
+        if (item.deviceId != saved.deviceId) item,
+      saved,
+    ];
+    final prefs = _preferences;
+    if (prefs != null) {
+      await SavedDevice.saveToPrefs(prefs, updated, primary: saved);
+    }
     if (mounted) {
       setState(() {
-        _deviceId = device.deviceId;
-        _deviceName = device.name;
+        _devices = updated;
+        _activeDevice = saved;
+        _addingDevice = false;
       });
     }
   }
 
-  Future<void> _removeDevice() async {
-    await _preferences?.remove('device_id');
-    await _preferences?.remove('device_name');
+  Future<void> _selectDevice(SavedDevice device) async {
+    final prefs = _preferences;
+    if (prefs != null) {
+      await SavedDevice.saveToPrefs(prefs, _devices, primary: device);
+    }
     if (mounted) {
       setState(() {
-        _deviceId = null;
-        _deviceName = null;
+        _activeDevice = device;
+        _addingDevice = false;
+      });
+    }
+  }
+
+  Future<void> _removeActiveDevice() async {
+    final active = _activeDevice;
+    if (active == null) {
+      if (_demoMode) _setDemoMode(false);
+      return;
+    }
+    final remaining = _devices
+        .where((d) => d.deviceId != active.deviceId)
+        .toList();
+    final prefs = _preferences;
+    if (prefs != null) {
+      await SavedDevice.saveToPrefs(prefs, remaining);
+    }
+    if (mounted) {
+      setState(() {
+        _devices = remaining;
+        _activeDevice = null;
+        _addingDevice = false;
       });
     }
   }
@@ -114,7 +174,10 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
   }
 
   void _setDemoMode(bool value) {
-    setState(() => _demoMode = value);
+    setState(() {
+      _demoMode = value;
+      if (value) _addingDevice = false;
+    });
     _preferences?.setBool('demo_mode', value);
   }
 
@@ -126,6 +189,67 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
     if (preferences != null) value.save(preferences);
   }
 
+  Widget _buildHome() {
+    if (!_ready) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_demoMode) {
+      return WeatherAppShell(
+        repository: _weatherRepository,
+        deviceRepository: _deviceRepository,
+        deviceId: 'SWGT-DEMO',
+        deviceName: 'Roślina',
+        darkMode: _darkMode,
+        demoMode: true,
+        notificationPreferences: _notificationPreferences,
+        onThemeChanged: _setDarkMode,
+        onDemoModeChanged: _setDemoMode,
+        onNotificationPreferencesChanged: _setNotificationPreferences,
+        onRemoveDevice: () async => _setDemoMode(false),
+        onBackToHub: _devices.isNotEmpty
+            ? () => _setDemoMode(false)
+            : null,
+      );
+    }
+    if (_devices.isEmpty || _addingDevice) {
+      return OnboardingPage(
+        repository: _deviceRepository,
+        bleService: _bleService,
+        onConnected: _connectDevice,
+        onDemoMode: _startDemoMode,
+        onBack: _devices.isNotEmpty
+            ? () => setState(() => _addingDevice = false)
+            : null,
+      );
+    }
+    final active = _activeDevice;
+    if (active != null) {
+      return WeatherAppShell(
+        repository: _weatherRepository,
+        deviceRepository: _deviceRepository,
+        deviceId: active.deviceId,
+        deviceName: active.displayName,
+        darkMode: _darkMode,
+        demoMode: false,
+        notificationPreferences: _notificationPreferences,
+        onThemeChanged: _setDarkMode,
+        onDemoModeChanged: _setDemoMode,
+        onNotificationPreferencesChanged: _setNotificationPreferences,
+        onRemoveDevice: _removeActiveDevice,
+        onBackToHub: () => setState(() => _activeDevice = null),
+      );
+    }
+    return DeviceHubPage(
+      devices: _devices,
+      weatherRepository: _weatherRepository,
+      deviceRepository: _deviceRepository,
+      darkMode: _darkMode,
+      onThemeChanged: _setDarkMode,
+      onSelectDevice: _selectDevice,
+      onAddDevice: () => setState(() => _addingDevice = true),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -134,28 +258,7 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
-      home: !_ready
-          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : _deviceId == null && !_demoMode
-          ? OnboardingPage(
-              repository: _deviceRepository,
-              bleService: _bleService,
-              onConnected: _connectDevice,
-              onDemoMode: _startDemoMode,
-            )
-          : WeatherAppShell(
-              repository: _weatherRepository,
-              deviceRepository: _deviceRepository,
-              deviceId: _demoMode ? 'SWGT-DEMO' : _deviceId!,
-              deviceName: _demoMode ? 'Roślina' : (_deviceName ?? _deviceId!),
-              darkMode: _darkMode,
-              demoMode: _demoMode,
-              notificationPreferences: _notificationPreferences,
-              onThemeChanged: _setDarkMode,
-              onDemoModeChanged: _setDemoMode,
-              onNotificationPreferencesChanged: _setNotificationPreferences,
-              onRemoveDevice: _removeDevice,
-            ),
+      home: _buildHome(),
     );
   }
 }

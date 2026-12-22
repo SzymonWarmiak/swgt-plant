@@ -7,6 +7,8 @@
 
 struct DeviceSettings {
     bool valid;
+    String deviceType;
+    int sleepIntervalMin;
     bool autoWaterEnabled;
     int moistureThreshold;
     int waterDurationSec;

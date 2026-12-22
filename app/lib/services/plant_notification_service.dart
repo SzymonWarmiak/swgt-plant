@@ -130,8 +130,11 @@ class PlantNotificationService {
     }
 
     if (preferences.offline) {
+      final offlineMin = offlineThresholdMinutes(
+        config?.sleepIntervalMin ?? 30,
+      );
       final age = DateTime.now().difference(latest.recordedAt);
-      if (age >= const Duration(minutes: 90)) {
+      if (age >= Duration(minutes: offlineMin)) {
         final alertActive = prefs.getBool('offline_alert_active') ?? false;
         if (!alertActive) {
           await showNotification(

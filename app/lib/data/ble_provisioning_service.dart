@@ -10,6 +10,14 @@ class BleProvisioningUuids {
   static const deviceInfo = '9a500002-7377-6774-0000-000000000001';
   static const wifiConfig = '9a500003-7377-6774-0000-000000000001';
   static const status = '9a500004-7377-6774-0000-000000000001';
+  static const wifiScan = '9a500005-7377-6774-0000-000000000001';
+}
+
+class DiscoveredWifiNetwork {
+  const DiscoveredWifiNetwork({required this.ssid, required this.rssi});
+
+  final String ssid;
+  final int rssi;
 }
 
 class DiscoveredSwgtDevice {
@@ -42,6 +50,11 @@ abstract interface class BleProvisioningService {
 
   Future<void> stopScan();
 
+  Future<List<DiscoveredWifiNetwork>> scanWifiOnDevice(
+    DiscoveredSwgtDevice device, {
+    bool forceRescan = false,
+  });
+
   Future<String> provisionDevice({
     required DiscoveredSwgtDevice device,
     required String ssid,
@@ -58,6 +71,7 @@ class FlutterBlueProvisioningService implements BleProvisioningService {
   final _infoGuid = Guid(BleProvisioningUuids.deviceInfo);
   final _wifiGuid = Guid(BleProvisioningUuids.wifiConfig);
   final _statusGuid = Guid(BleProvisioningUuids.status);
+  final _wifiScanGuid = Guid(BleProvisioningUuids.wifiScan);
 
   @override
   bool get isSupported =>
@@ -234,6 +248,84 @@ class FlutterBlueProvisioningService implements BleProvisioningService {
     }
     throw lastError ??
         const BleProvisioningException('Nie udało się połączyć z BLE.');
+  }
+
+  @override
+  Future<List<DiscoveredWifiNetwork>> scanWifiOnDevice(
+    DiscoveredSwgtDevice device, {
+    bool forceRescan = false,
+  }) async {
+    await _ensureReady();
+    await stopScan();
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+
+    final bleDevice =
+        _devicesById[device.remoteId] ??
+        BluetoothDevice.fromId(device.remoteId);
+
+    try {
+      await _clearStaleBond(bleDevice);
+      final services = await _connectAndDiscover(bleDevice);
+      BluetoothService? targetService;
+      for (final service in services) {
+        if (service.uuid == _serviceGuid) {
+          targetService = service;
+          break;
+        }
+      }
+      if (targetService == null) return const [];
+
+      BluetoothCharacteristic? wifiScanChar;
+      for (final characteristic in targetService.characteristics) {
+        if (characteristic.uuid == _wifiScanGuid) {
+          wifiScanChar = characteristic;
+          break;
+        }
+      }
+      if (wifiScanChar == null) return const [];
+
+      if (forceRescan) {
+        try {
+          await wifiScanChar.write(
+            utf8.encode('SCAN'),
+            withoutResponse: false,
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 2800));
+        } on Object {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+      }
+
+      final bytes = await wifiScanChar.read();
+      final text = utf8.decode(bytes, allowMalformed: true).trim();
+      if (text.isEmpty) return const [];
+
+      final decoded = jsonDecode(text);
+      if (decoded is! List) return const [];
+
+      final networks = <DiscoveredWifiNetwork>[];
+      final seen = <String>{};
+      for (final entry in decoded) {
+        if (entry is Map) {
+          final ssid = (entry['s'] ?? entry['ssid'] ?? '').toString().trim();
+          final rssi = (entry['r'] ?? entry['rssi']);
+          if (ssid.isNotEmpty && seen.add(ssid)) {
+            networks.add(
+              DiscoveredWifiNetwork(
+                ssid: ssid,
+                rssi: rssi is num ? rssi.toInt() : -70,
+              ),
+            );
+          }
+        }
+      }
+      networks.sort((a, b) => b.rssi.compareTo(a.rssi));
+      return networks;
+    } on Object {
+      return const [];
+    } finally {
+      await bleDevice.disconnect().catchError((_) {});
+    }
   }
 
   @override

@@ -106,7 +106,7 @@ SensorData readAllSensors() {
 
 #if ENABLE_WATER_LEVEL_SENSOR
     data.hasWaterLevel = true;
-    data.waterLevelOk = (digitalRead(PIN_WATER_LEVEL) == LOW);
+    data.waterLevelOk = (digitalRead(PIN_WATER_LEVEL) == WATER_LEVEL_OK_STATE);
 #endif
 
     bool tempOk = !isnan(data.temperature) && data.temperature > -40.0f && data.temperature < 85.0f;

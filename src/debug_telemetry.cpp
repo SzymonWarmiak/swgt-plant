@@ -213,6 +213,7 @@ void dbgEmitCloud(const char* endpoint, const char* method, int httpCode, const 
 
 void dbgEmitConfig(const DeviceSettings& cfg) {
     String j = "{\"t\":\"cfg\",\"valid\":" + String(cfg.valid ? "true" : "false") +
+               ",\"sleepMin\":" + String(cfg.sleepIntervalMin) +
                ",\"auto\":" + String(cfg.autoWaterEnabled ? "true" : "false") +
                ",\"thr\":" + String(cfg.moistureThreshold) +
                ",\"dur\":" + String(cfg.waterDurationSec) +

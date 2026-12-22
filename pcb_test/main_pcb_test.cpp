@@ -674,11 +674,12 @@ async function poll(){
     document.getElementById('svgJ3Txt').textContent = d.soil2Mv+'mV ('+d.soil2Pct.toFixed(0)+'%)';
 
     const wb = document.getElementById('wtrBadge');
-    wb.textContent = d.waterLow ? 'ZWARTY DO GND (LOW)' : 'OTWARTY (HIGH)';
-    wb.className = 'badge ' + (d.waterLow ? 'b-ok' : 'b-mut');
-    document.getElementById('wtrTxt').textContent = d.waterLow ? 'Stan LOW (zwarcie do masy)' : 'Stan HIGH (pull-up)';
-    document.getElementById('svgJ4Txt').textContent = d.waterLow ? 'LOW (ZWARTE)' : 'HIGH';
-    document.getElementById('pinG7').setAttribute('fill', d.waterLow ? '#3fb950' : '#484f58');
+    const waterOk = !d.waterLow;
+    wb.textContent = waterOk ? 'WODA OK (HIGH / OTWARTY)' : 'BRAK WODY (LOW / ZWARTY)';
+    wb.className = 'badge ' + (waterOk ? 'b-ok' : 'b-err');
+    document.getElementById('wtrTxt').textContent = waterOk ? 'Stan HIGH (pull-up · Woda OK)' : 'Stan LOW (zwarcie do GND · Brak wody)';
+    document.getElementById('svgJ4Txt').textContent = waterOk ? 'HIGH (OK)' : 'LOW (BRAK)';
+    document.getElementById('pinG7').setAttribute('fill', waterOk ? '#3fb950' : '#f85149');
 
     const rows = [
       ['GPIO 0','SOIL_1 (J2)','Wejscie ADC 1', d.soil1Raw+' ADC / '+d.soil1Mv+' mV ('+d.soil1Pct.toFixed(0)+'%)'],
@@ -688,7 +689,7 @@ async function poll(){
       ['GPIO 4','SW2 (WAKE/WATER)','Przycisk 2', d.sw2 ? 'LOW - WCISNIETY ('+d.sw2Count+')' : 'HIGH - puszczony ('+d.sw2Count+')'],
       ['GPIO 5','MOSFET Q1 (J1)','Wyjscie pompki', d.mosOn ? ('PWM '+d.mosPct+'% ('+d.mosMode+')') : 'LOW 0V ('+d.mosMode+')'],
       ['GPIO 6','NC','Niepodlaczony', '-'],
-      ['GPIO 7','WATER_LVL (J4)','Czujnik poziomu', d.waterLow ? 'LOW (zwarcie do GND)' : 'HIGH (pull-up)'],
+      ['GPIO 7','WATER_LVL (J4)','Czujnik poziomu', d.waterLow ? 'LOW - BRAK WODY (zwarcie do GND)' : 'HIGH - WODA OK (pull-up)'],
       ['GPIO 8','I2C_SDA (P2)','Magistrala I2C', d.bmpOk ? 'BMP280 OK ('+d.bmpAddr+')' : 'Skan: '+d.i2cList],
       ['GPIO 9','I2C_SCL (P2)','Magistrala I2C', d.bmpOk ? d.bmpTemp.toFixed(2)+'°C / '+d.bmpPres.toFixed(1)+' hPa' : 'Brak BMP280'],
       ['GPIO 10','LED_STATUS (D1)','Zolta dioda LED', d.ledOn ? 'HIGH 3.3V ('+d.ledMode+')' : 'LOW 0V ('+d.ledMode+')'],

@@ -42,6 +42,14 @@ void main() {
     expect(restored.offline, isTrue);
   });
 
+  test('scales offline threshold from deep sleep interval', () {
+    expect(offlineThresholdMinutes(5), 90);
+    expect(offlineThresholdMinutes(30), 90);
+    expect(offlineThresholdMinutes(60), 180);
+    expect(offlineThresholdMinutes(120), 360);
+    expect(offlineThresholdMinutes(360), 1080);
+  });
+
   testWidgets('shows dashboard and navigates to history', (tester) async {
     tester.view.physicalSize = const Size(1000, 1600);
     tester.view.devicePixelRatio = 1;
@@ -74,6 +82,38 @@ void main() {
     expect(find.text('1012 hPa'), findsWidgets);
     expect(find.byIcon(Icons.grass_rounded), findsWidgets);
     expect(find.byIcon(Icons.speed_rounded), findsWidgets);
+  });
+
+  testWidgets('shows multi-device hub and opens device dashboard', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'device_id': 'SWGT-4490',
+      'device_name': 'Mały pokój',
+    });
+
+    await tester.pumpWidget(
+      WeatherStationApp(
+        repository: _FakeWeatherRepository(),
+        deviceRepository: _FakeDeviceRepository(),
+        bleService: _FakeBleProvisioningService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Twoje urządzenia z rodziny SWGT.'), findsOneWidget);
+    expect(find.text('Mały pokój'), findsOneWidget);
+    expect(find.text('Dodaj urządzenie'), findsOneWidget);
+
+    await tester.tap(find.text('Mały pokój'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('STACJA ONLINE'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Wszystkie urządzenia'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Twoje urządzenia z rodziny SWGT.'), findsOneWidget);
   });
 
   testWidgets('demo mode shows sensors and simulates watering', (tester) async {
@@ -176,7 +216,9 @@ void main() {
     expect(find.text('Brak pomiarów'), findsOneWidget);
   });
 
-  testWidgets('discovers SWGT device over BLE and pairs Wi-Fi', (tester) async {
+  testWidgets('discovers SWGT device over BLE, picks Wi-Fi and pairs', (
+    tester,
+  ) async {
     final bleService = _FakeBleProvisioningService();
     final deviceRepo = _FakeDeviceRepository();
 
@@ -208,10 +250,10 @@ void main() {
     await tester.tap(find.text('SWGT-AA44'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Nazwa sieci Wi-Fi (2.4 GHz)'),
-      'DomoweWiFi',
-    );
+    expect(find.text('DomoweWiFi'), findsOneWidget);
+    await tester.tap(find.text('DomoweWiFi'));
+    await tester.pumpAndSettle();
+
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Hasło Wi-Fi'),
       'tajne123',
@@ -260,7 +302,7 @@ void main() {
     expect(find.text('Dzień dobry!'), findsOneWidget);
   });
 
-  testWidgets('shows and regenerates secret share code in settings', (
+  testWidgets('updates deep sleep preset and regenerates share code', (
     tester,
   ) async {
     final deviceRepo = _FakeDeviceRepository();
@@ -278,6 +320,15 @@ void main() {
     await tester.tap(find.text('Ustawienia'));
     await tester.pumpAndSettle();
 
+    final oneHourChip = find.widgetWithText(ChoiceChip, '1 godz.');
+    await tester.ensureVisible(oneHourChip);
+    await tester.tap(oneHourChip);
+    await tester.pumpAndSettle();
+
+    expect(deviceRepo.config.sleepIntervalMin, 60);
+    expect(find.text('Powiadom po 180 minutach bez danych'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Udostępnij urządzenie'));
     await tester.tap(find.text('Udostępnij urządzenie'));
     await tester.pumpAndSettle();
 
@@ -311,6 +362,17 @@ class _FakeBleProvisioningService implements BleProvisioningService {
 
   @override
   Future<void> stopScan() async {}
+
+  @override
+  Future<List<DiscoveredWifiNetwork>> scanWifiOnDevice(
+    DiscoveredSwgtDevice device, {
+    bool forceRescan = false,
+  }) async {
+    return const [
+      DiscoveredWifiNetwork(ssid: 'DomoweWiFi', rssi: -54),
+      DiscoveredWifiNetwork(ssid: 'Sasiad24', rssi: -78),
+    ];
+  }
 
   @override
   Future<String> provisionDevice({
@@ -369,6 +431,7 @@ class _FakeDeviceRepository implements DeviceRepository {
     moistureThreshold: 35,
     waterDurationSec: 5,
     waterNowPending: false,
+    sleepIntervalMin: 30,
   );
 
   @override
@@ -376,7 +439,11 @@ class _FakeDeviceRepository implements DeviceRepository {
     required String deviceId,
     required String name,
   }) async {
-    config = DeviceConfig(
+    config = config.copyWith(
+      name: name,
+      shareCode: config.shareCode ?? 'K7M4-9PX2',
+    );
+    return DeviceConfig(
       deviceId: deviceId,
       name: name,
       shareCode: config.shareCode ?? 'K7M4-9PX2',
@@ -384,8 +451,8 @@ class _FakeDeviceRepository implements DeviceRepository {
       moistureThreshold: 35,
       waterDurationSec: 5,
       waterNowPending: false,
+      sleepIntervalMin: config.sleepIntervalMin,
     );
-    return config;
   }
 
   @override
@@ -405,15 +472,7 @@ class _FakeDeviceRepository implements DeviceRepository {
 
   @override
   Future<DeviceConfig> regenerateShareCode(String deviceId) async {
-    config = DeviceConfig(
-      deviceId: config.deviceId,
-      name: config.name,
-      shareCode: 'N3W9-8QK4',
-      autoWaterEnabled: config.autoWaterEnabled,
-      moistureThreshold: config.moistureThreshold,
-      waterDurationSec: config.waterDurationSec,
-      waterNowPending: config.waterNowPending,
-    );
+    config = config.copyWith(shareCode: 'N3W9-8QK4');
     return config;
   }
 
@@ -422,15 +481,7 @@ class _FakeDeviceRepository implements DeviceRepository {
 
   @override
   Future<DeviceConfig> requestWatering(String deviceId) async {
-    config = DeviceConfig(
-      deviceId: config.deviceId,
-      name: config.name,
-      shareCode: config.shareCode,
-      autoWaterEnabled: config.autoWaterEnabled,
-      moistureThreshold: config.moistureThreshold,
-      waterDurationSec: config.waterDurationSec,
-      waterNowPending: true,
-    );
+    config = config.copyWith(waterNowPending: true);
     return config;
   }
 

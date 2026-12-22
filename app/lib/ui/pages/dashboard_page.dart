@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../models/device_config.dart';
 import '../../models/weather_reading.dart';
 import '../app_theme.dart';
 import '../widgets/line_chart.dart';
@@ -15,6 +16,8 @@ class DashboardPage extends StatelessWidget {
     required this.darkMode,
     required this.onThemeChanged,
     required this.onOpenHistory,
+    this.sleepIntervalMin = 30,
+    this.onBackToHub,
   });
 
   final List<WeatherReading> readings;
@@ -24,6 +27,8 @@ class DashboardPage extends StatelessWidget {
   final bool darkMode;
   final ValueChanged<bool> onThemeChanged;
   final ValueChanged<HistoryMetric> onOpenHistory;
+  final int sleepIntervalMin;
+  final VoidCallback? onBackToHub;
 
   @override
   Widget build(BuildContext context) {
@@ -44,13 +49,16 @@ class DashboardPage extends StatelessWidget {
             sliver: SliverList.list(
               children: [
                 _Header(
+                  deviceName: deviceName,
                   onRefresh: onRefresh,
                   darkMode: darkMode,
                   onThemeChanged: onThemeChanged,
+                  onBackToHub: onBackToHub,
                 ),
                 const SizedBox(height: 22),
                 _HeroCard(
                   reading: latest,
+                  sleepIntervalMin: sleepIntervalMin,
                   onTap: () => onOpenHistory(HistoryMetric.temperature),
                 ),
                 if (latest.waterLevelOk != null) ...[
@@ -136,6 +144,7 @@ class DashboardPage extends StatelessWidget {
                   reading: latest,
                   deviceName: deviceName,
                   deviceId: deviceId,
+                  sleepIntervalMin: sleepIntervalMin,
                 ),
               ],
             ),
@@ -148,19 +157,31 @@ class DashboardPage extends StatelessWidget {
 
 class _Header extends StatelessWidget {
   const _Header({
+    required this.deviceName,
     required this.onRefresh,
     required this.darkMode,
     required this.onThemeChanged,
+    this.onBackToHub,
   });
 
+  final String deviceName;
   final Future<void> Function() onRefresh;
   final bool darkMode;
   final ValueChanged<bool> onThemeChanged;
+  final VoidCallback? onBackToHub;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
+        if (onBackToHub != null) ...[
+          IconButton.filledTonal(
+            onPressed: onBackToHub,
+            tooltip: 'Wszystkie urządzenia',
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
+          const SizedBox(width: 12),
+        ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -170,7 +191,7 @@ class _Header extends StatelessWidget {
                 style: Theme.of(context).textTheme.headlineLarge,
               ),
               const SizedBox(height: 4),
-              const Text('Oto warunki wokół Twojej stacji.'),
+              Text('$deviceName · warunki wokół Twojej stacji.'),
             ],
           ),
         ),
@@ -193,16 +214,21 @@ class _Header extends StatelessWidget {
 }
 
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.reading, required this.onTap});
+  const _HeroCard({
+    required this.reading,
+    required this.sleepIntervalMin,
+    required this.onTap,
+  });
 
   final WeatherReading reading;
+  final int sleepIntervalMin;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final online =
         DateTime.now().difference(reading.recordedAt) <=
-        const Duration(minutes: 45);
+        onlineWindowDuration(sleepIntervalMin);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(30),
@@ -389,53 +415,57 @@ class _MetricCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 18),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                runSpacing: 8,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        value,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurface,
-                          fontSize: 32,
-                          height: 1,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -1,
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 14,
+                  runSpacing: 8,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          value,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurface,
+                            fontSize: 32,
+                            height: 1,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -1,
+                          ),
                         ),
-                      ),
-                      if (unit != null) ...[
-                        const SizedBox(width: 5),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(unit!),
-                        ),
+                        if (unit != null) ...[
+                          const SizedBox(width: 5),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Text(unit!),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 5,
                     ),
-                    decoration: BoxDecoration(
-                      color: AppColors.mint,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      helper,
-                      style: const TextStyle(
-                        color: AppColors.greenDark,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.mint,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        helper,
+                        style: const TextStyle(
+                          color: AppColors.greenDark,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 11,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               LineChart(values: values, color: color, height: 58),
@@ -502,11 +532,13 @@ class _StatusCard extends StatelessWidget {
     required this.reading,
     required this.deviceName,
     required this.deviceId,
+    required this.sleepIntervalMin,
   });
 
   final WeatherReading reading;
   final String deviceName;
   final String deviceId;
+  final int sleepIntervalMin;
 
   @override
   Widget build(BuildContext context) {
@@ -533,7 +565,9 @@ class _StatusCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Text(_nextMeasurementLabel(reading.recordedAt)),
+                  Text(
+                    _nextMeasurementLabel(reading.recordedAt, sleepIntervalMin),
+                  ),
                 ],
               ),
             ),
@@ -563,12 +597,18 @@ String _pressureLabel(WeatherReading latest, WeatherReading? previous) {
   return difference > 0 ? 'Rośnie' : 'Spada';
 }
 
-String _nextMeasurementLabel(DateTime lastMeasurement) {
+String _nextMeasurementLabel(DateTime lastMeasurement, int sleepIntervalMin) {
   final remaining = lastMeasurement
-      .add(const Duration(minutes: 30))
+      .add(Duration(minutes: sleepIntervalMin))
       .difference(DateTime.now());
   if (remaining.isNegative) return 'Oczekiwanie na kolejny pomiar';
   if (remaining.inMinutes < 1) return 'Następny pomiar za mniej niż minutę';
+  if (remaining.inMinutes >= 60) {
+    final hours = remaining.inHours;
+    final mins = remaining.inMinutes % 60;
+    if (mins == 0) return 'Następny pomiar za około $hours godz.';
+    return 'Następny pomiar za około $hours godz. $mins min';
+  }
   return 'Następny pomiar za około ${remaining.inMinutes} min';
 }
 

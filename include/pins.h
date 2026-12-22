@@ -16,10 +16,14 @@
 
 #define ENABLE_SOIL_SENSORS        1
 #define ENABLE_WATER_LEVEL_SENSOR  1
+#define WATER_LEVEL_OK_STATE       HIGH
 
 #define SOIL_ADC_DRY               3200
 #define SOIL_ADC_WET               1300
 
+#define SLEEP_DEFAULT_MINUTES      30
+#define SLEEP_MIN_MINUTES          1
+#define SLEEP_MAX_MINUTES          1440
 #define SLEEP_TIME_SEC             1800ULL
 #define HOLD_MANUAL_WATER_MS       1500UL
 #define HOLD_BLE_MS                3000UL

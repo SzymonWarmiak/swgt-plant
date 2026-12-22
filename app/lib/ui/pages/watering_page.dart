@@ -72,16 +72,8 @@ class _WateringPageState extends State<WateringPage> {
     setState(() => _saving = true);
     try {
       final response = await widget.repository.requestWatering(widget.deviceId);
-      final config = DeviceConfig(
-        deviceId: localConfig.deviceId,
-        name: localConfig.name,
-        shareCode: localConfig.shareCode,
-        autoWaterEnabled: localConfig.autoWaterEnabled,
-        moistureThreshold: localConfig.moistureThreshold,
-        waterDurationSec: localConfig.waterDurationSec,
+      final config = localConfig.copyWith(
         waterNowPending: response.waterNowPending,
-        waterIntervalHours: localConfig.waterIntervalHours,
-        nextScheduledWaterAt: localConfig.nextScheduledWaterAt,
         lastWateredAt: response.lastWateredAt ?? localConfig.lastWateredAt,
       );
       if (mounted) {
@@ -121,7 +113,7 @@ class _WateringPageState extends State<WateringPage> {
         volume: 0.8,
       );
     } on Object {
-      // The visual confirmation remains available if audio playback fails.
+      return;
     }
   }
 
@@ -169,22 +161,16 @@ class _WateringPageState extends State<WateringPage> {
     final current = _config;
     if (current == null) return;
     setState(() {
-      _config = DeviceConfig(
-        deviceId: current.deviceId,
-        name: current.name,
-        autoWaterEnabled: autoWaterEnabled ?? current.autoWaterEnabled,
-        moistureThreshold: moistureThreshold ?? current.moistureThreshold,
-        waterDurationSec: waterDurationSec ?? current.waterDurationSec,
-        waterNowPending: current.waterNowPending,
-        waterIntervalHours: clearInterval
-            ? null
-            : waterIntervalHours ?? current.waterIntervalHours,
-        nextScheduledWaterAt: clearInterval
-            ? null
-            : waterIntervalHours != null
+      _config = current.copyWith(
+        autoWaterEnabled: autoWaterEnabled,
+        moistureThreshold: moistureThreshold,
+        waterDurationSec: waterDurationSec,
+        waterIntervalHours: waterIntervalHours,
+        clearWaterInterval: clearInterval,
+        nextScheduledWaterAt: waterIntervalHours != null
             ? DateTime.now().add(Duration(hours: waterIntervalHours))
-            : current.nextScheduledWaterAt,
-        lastWateredAt: current.lastWateredAt,
+            : null,
+        clearNextScheduledWaterAt: clearInterval,
       );
     });
   }

@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/device_repository.dart';
+import '../../models/device_config.dart';
 import '../../models/notification_preferences.dart';
 import '../app_theme.dart';
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.deviceRepository,
@@ -18,6 +19,8 @@ class SettingsPage extends StatelessWidget {
     required this.onDemoModeChanged,
     required this.onNotificationPreferencesChanged,
     required this.onRemoveDevice,
+    this.sleepIntervalMin = 30,
+    this.onSleepIntervalChanged,
   });
 
   final DeviceRepository deviceRepository;
@@ -30,9 +33,73 @@ class SettingsPage extends StatelessWidget {
   final ValueChanged<bool> onDemoModeChanged;
   final ValueChanged<NotificationPreferences> onNotificationPreferencesChanged;
   final Future<void> Function() onRemoveDevice;
+  final int sleepIntervalMin;
+  final ValueChanged<int>? onSleepIntervalChanged;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late int _sleepIntervalMin;
+  bool _savingSleep = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sleepIntervalMin = widget.sleepIntervalMin;
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sleepIntervalMin != widget.sleepIntervalMin &&
+        !_savingSleep) {
+      _sleepIntervalMin = widget.sleepIntervalMin;
+    }
+  }
+
+  Future<void> _selectSleepPreset(int minutes) async {
+    if (_savingSleep || minutes == _sleepIntervalMin) return;
+    final previous = _sleepIntervalMin;
+    setState(() {
+      _sleepIntervalMin = minutes;
+      _savingSleep = true;
+    });
+    try {
+      final current = await widget.deviceRepository.getDevice(widget.deviceId);
+      final updated = await widget.deviceRepository.updateDevice(
+        current.copyWith(sleepIntervalMin: minutes),
+      );
+      if (mounted) {
+        setState(() => _sleepIntervalMin = updated.sleepIntervalMin);
+        widget.onSleepIntervalChanged?.call(updated.sleepIntervalMin);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Ustawiono Deep Sleep co ${formatSleepInterval(updated.sleepIntervalMin)}. Zmiana zadziała przy kolejnym wybudzeniu płytki.',
+            ),
+          ),
+        );
+      }
+    } on DeviceRepositoryException catch (error) {
+      if (mounted) {
+        setState(() => _sleepIntervalMin = previous);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.message),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingSleep = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final offlineMin = offlineThresholdMinutes(_sleepIntervalMin);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
       children: [
@@ -44,10 +111,12 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: 9),
         Card(
           child: SwitchListTile(
-            value: darkMode,
-            onChanged: onThemeChanged,
+            value: widget.darkMode,
+            onChanged: widget.onThemeChanged,
             secondary: _TileIcon(
-              darkMode ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+              widget.darkMode
+                  ? Icons.dark_mode_rounded
+                  : Icons.light_mode_rounded,
             ),
             title: const Text('Tryb ciemny'),
             subtitle: const Text('Ustawienie zostanie zapamiętane'),
@@ -62,13 +131,65 @@ class SettingsPage extends StatelessWidget {
               ListTile(
                 leading: const _TileIcon(Icons.sensors_rounded),
                 title: Text(
-                  deviceName,
+                  widget.deviceName,
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: Text('$deviceId · pomiar co 30 min'),
+                subtitle: Text(
+                  '${widget.deviceId} · pomiar co ${formatSleepInterval(_sleepIntervalMin)}',
+                ),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 5,
+                ),
+              ),
+              const Divider(height: 1, indent: 70),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const _TileIcon(Icons.bedtime_outlined),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Czas uśpienia (Deep Sleep)',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              Text(
+                                _savingSleep
+                                    ? 'Zapisywanie w Supabase…'
+                                    : 'Częstotliwość wybudzania ESP32',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final preset in sleepIntervalPresetsMinutes)
+                          ChoiceChip(
+                            label: Text(formatSleepInterval(preset)),
+                            selected: _sleepIntervalMin == preset,
+                            onSelected: _savingSleep
+                                ? null
+                                : (_) => _selectSleepPreset(preset),
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
               const Divider(height: 1, indent: 70),
@@ -87,7 +208,10 @@ class SettingsPage extends StatelessWidget {
               const Divider(height: 1, indent: 70),
               ListTile(
                 onTap: () => _confirmRemove(context),
-                leading: _TileIcon(Icons.link_off_rounded, destructive: true),
+                leading: const _TileIcon(
+                  Icons.link_off_rounded,
+                  destructive: true,
+                ),
                 title: Text(
                   'Usuń urządzenie',
                   style: TextStyle(
@@ -96,7 +220,7 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ),
                 subtitle: const Text(
-                  'Po usunięciu pojawi się ekran dodawania stacji',
+                  'Usunie tę stację z listy urządzeń w aplikacji',
                 ),
               ),
             ],
@@ -109,9 +233,9 @@ class SettingsPage extends StatelessWidget {
           child: Column(
             children: [
               SwitchListTile(
-                value: notificationPreferences.watering,
-                onChanged: (value) => onNotificationPreferencesChanged(
-                  notificationPreferences.copyWith(watering: value),
+                value: widget.notificationPreferences.watering,
+                onChanged: (value) => widget.onNotificationPreferencesChanged(
+                  widget.notificationPreferences.copyWith(watering: value),
                 ),
                 secondary: const _TileIcon(Icons.water_drop_outlined),
                 title: const Text('Podlewanie'),
@@ -121,9 +245,9 @@ class SettingsPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 70),
               SwitchListTile(
-                value: notificationPreferences.waterLevel,
-                onChanged: (value) => onNotificationPreferencesChanged(
-                  notificationPreferences.copyWith(waterLevel: value),
+                value: widget.notificationPreferences.waterLevel,
+                onChanged: (value) => widget.onNotificationPreferencesChanged(
+                  widget.notificationPreferences.copyWith(waterLevel: value),
                 ),
                 secondary: const _TileIcon(Icons.water_damage_outlined),
                 title: const Text('Niski poziom wody'),
@@ -131,9 +255,9 @@ class SettingsPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 70),
               SwitchListTile(
-                value: notificationPreferences.soilMoisture,
-                onChanged: (value) => onNotificationPreferencesChanged(
-                  notificationPreferences.copyWith(soilMoisture: value),
+                value: widget.notificationPreferences.soilMoisture,
+                onChanged: (value) => widget.onNotificationPreferencesChanged(
+                  widget.notificationPreferences.copyWith(soilMoisture: value),
                 ),
                 secondary: const _TileIcon(Icons.grass_rounded),
                 title: const Text('Sucha gleba'),
@@ -141,9 +265,9 @@ class SettingsPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 70),
               SwitchListTile(
-                value: notificationPreferences.temperature,
-                onChanged: (value) => onNotificationPreferencesChanged(
-                  notificationPreferences.copyWith(temperature: value),
+                value: widget.notificationPreferences.temperature,
+                onChanged: (value) => widget.onNotificationPreferencesChanged(
+                  widget.notificationPreferences.copyWith(temperature: value),
                 ),
                 secondary: const _TileIcon(Icons.thermostat_rounded),
                 title: const Text('Temperatura'),
@@ -151,9 +275,9 @@ class SettingsPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 70),
               SwitchListTile(
-                value: notificationPreferences.airHumidity,
-                onChanged: (value) => onNotificationPreferencesChanged(
-                  notificationPreferences.copyWith(airHumidity: value),
+                value: widget.notificationPreferences.airHumidity,
+                onChanged: (value) => widget.onNotificationPreferencesChanged(
+                  widget.notificationPreferences.copyWith(airHumidity: value),
                 ),
                 secondary: const _TileIcon(Icons.opacity_rounded),
                 title: const Text('Wilgotność powietrza'),
@@ -161,13 +285,15 @@ class SettingsPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 70),
               SwitchListTile(
-                value: notificationPreferences.offline,
-                onChanged: (value) => onNotificationPreferencesChanged(
-                  notificationPreferences.copyWith(offline: value),
+                value: widget.notificationPreferences.offline,
+                onChanged: (value) => widget.onNotificationPreferencesChanged(
+                  widget.notificationPreferences.copyWith(offline: value),
                 ),
                 secondary: const _TileIcon(Icons.wifi_off_rounded),
                 title: const Text('Brak pomiarów'),
-                subtitle: const Text('Powiadom po 90 minutach bez danych'),
+                subtitle: Text(
+                  'Powiadom po $offlineMin minutach bez danych',
+                ),
               ),
             ],
           ),
@@ -185,8 +311,8 @@ class SettingsPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 70),
               SwitchListTile(
-                value: demoMode,
-                onChanged: onDemoModeChanged,
+                value: widget.demoMode,
+                onChanged: widget.onDemoModeChanged,
                 secondary: const _TileIcon(Icons.science_outlined),
                 title: const Text('Tryb symulacyjny'),
                 subtitle: const Text('Użyj lokalnych przykładowych pomiarów'),
@@ -195,7 +321,7 @@ class SettingsPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 26),
-        const Center(child: Text('Plant · Supabase')),
+        const Center(child: Text('SWGT · Plant')),
       ],
     );
   }
@@ -204,9 +330,9 @@ class SettingsPage extends StatelessWidget {
     await showDialog<void>(
       context: context,
       builder: (_) => _ShareCodeDialog(
-        repository: deviceRepository,
-        deviceId: deviceId,
-        deviceName: deviceName,
+        repository: widget.deviceRepository,
+        deviceId: widget.deviceId,
+        deviceName: widget.deviceName,
       ),
     );
   }
@@ -231,7 +357,7 @@ class SettingsPage extends StatelessWidget {
         ],
       ),
     );
-    if (confirmed == true) await onRemoveDevice();
+    if (confirmed == true) await widget.onRemoveDevice();
   }
 }
 
