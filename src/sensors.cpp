@@ -12,13 +12,16 @@ static bool bmpReady = false;
 RTC_DATA_ATTR static float lastValidHumidity = 50.0f;
 
 #if ENABLE_SOIL_SENSORS
-static float readSoilPercent(int pin) {
+static int readSoilRaw(int pin) {
     long sum = 0;
     for (int i = 0; i < 8; i++) {
         sum += analogRead(pin);
         delay(10);
     }
-    int raw = (int)(sum / 8);
+    return (int)(sum / 8);
+}
+
+static float rawToSoilPercent(int raw) {
     float percent = 100.0f * (float)(SOIL_ADC_DRY - raw) / (float)(SOIL_ADC_DRY - SOIL_ADC_WET);
     if (percent < 0.0f) return 0.0f;
     if (percent > 100.0f) return 100.0f;
@@ -55,14 +58,17 @@ bool initSensors() {
 
 SensorData readAllSensors() {
     SensorData data;
+    data.bmpOk = bmpReady;
     data.temperature = NAN;
     data.pressure = NAN;
     data.humidity = NAN;
     data.dhtFresh = false;
     data.hasSoil1 = false;
     data.soilMoisture1 = 0.0f;
+    data.soilRaw1 = 0;
     data.hasSoil2 = false;
     data.soilMoisture2 = 0.0f;
+    data.soilRaw2 = 0;
     data.hasWaterLevel = false;
     data.waterLevelOk = true;
     data.isValid = false;
@@ -91,9 +97,11 @@ SensorData readAllSensors() {
 
 #if ENABLE_SOIL_SENSORS
     data.hasSoil1 = true;
-    data.soilMoisture1 = readSoilPercent(PIN_SOIL_1);
+    data.soilRaw1 = readSoilRaw(PIN_SOIL_1);
+    data.soilMoisture1 = rawToSoilPercent(data.soilRaw1);
     data.hasSoil2 = true;
-    data.soilMoisture2 = readSoilPercent(PIN_SOIL_2);
+    data.soilRaw2 = readSoilRaw(PIN_SOIL_2);
+    data.soilMoisture2 = rawToSoilPercent(data.soilRaw2);
 #endif
 
 #if ENABLE_WATER_LEVEL_SENSOR

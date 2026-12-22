@@ -3,14 +3,15 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-UPLOAD_PORT=$1
-TARGET_ENV="esp32-c3-devkitm-1"
+UPLOAD_PORT="${1:-}"
+TARGET_ENV="${2:-esp32-c3-devkitm-1}"
 
 PIO_CMD="pio"
 if ! command -v pio &> /dev/null; then
     POSSIBLE_PATHS=(
         "$HOME/.platformio/penv/Scripts/pio.exe"
         "$HOME/.platformio/penv/Scripts/platformio.exe"
+        "$HOME/.platformio/penv/bin/pio"
         "/c/Users/$USER/.platformio/penv/Scripts/pio.exe"
         "/c/Users/$USERNAME/.platformio/penv/Scripts/pio.exe"
     )

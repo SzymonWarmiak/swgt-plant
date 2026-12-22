@@ -10,3 +10,5 @@ pcb/**/History/
 pcb/**/Project Logs*/
 pcb/**/__Previews/
 *.PrjPcbStructure
+tools/logs/
+tools/__pycache__/

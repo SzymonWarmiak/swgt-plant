@@ -1,6 +1,7 @@
 #include "wifi_manager_swgt.h"
 #include "pins.h"
 #include "button_led.h"
+#include "debug_telemetry.h"
 #include <WiFi.h>
 #include <Preferences.h>
 #include <Ticker.h>
@@ -87,10 +88,12 @@ bool connectWiFiOnce(const String& ssid, const String& pass, unsigned long timeo
     delay(100);
 
     Serial.printf("WiFi: Łączenie z %s...\n", ssid.c_str());
+    dbgEmitWifi("connecting", ssid, "", 0, 1);
     WiFi.begin(ssid.c_str(), pass.c_str());
 
     unsigned long startMs = millis();
     while (WiFi.status() != WL_CONNECTED && (millis() - startMs < timeoutMs)) {
+        dbgPollCommand();
         delay(200);
     }
 
@@ -98,10 +101,14 @@ bool connectWiFiOnce(const String& ssid, const String& pass, unsigned long timeo
 
     if (WiFi.status() != WL_CONNECTED) {
         setLed(false);
+        dbgEmitWifi("failed", ssid, "", 0, 1);
         return false;
     }
 
-    Serial.printf("WiFi: Połączono (%s)\n", WiFi.localIP().toString().c_str());
+    String ip = WiFi.localIP().toString();
+    int rssi = WiFi.RSSI();
+    Serial.printf("WiFi: Połączono (%s, RSSI %d dBm)\n", ip.c_str(), rssi);
+    dbgEmitWifi("connected", ssid, ip, rssi, 1);
     setLed(true);
     return true;
 }
@@ -115,8 +122,12 @@ bool reconnectSavedWiFiWithRetries(int maxRetries) {
 
     for (int attempt = 1; attempt <= maxRetries; attempt++) {
         Serial.printf("WiFi: Próba %d/%d...\n", attempt, maxRetries);
+        dbgEmitWifi("connecting", ssid, "", 0, attempt);
         if (connectWiFiOnce(ssid, pass, WIFI_CONNECT_TIMEOUT_MS)) {
             return true;
+        }
+        if (attempt == 1) {
+            dbgEmitWifiScan();
         }
         disconnectWiFi();
         if (attempt < maxRetries) {
@@ -125,10 +136,12 @@ bool reconnectSavedWiFiWithRetries(int maxRetries) {
     }
 
     Serial.println("WiFi: Wszystkie próby połączenia nieudane.");
+    dbgEmitWifi("failed_all", ssid, "", 0, maxRetries);
     return false;
 }
 
 void disconnectWiFi() {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
+    dbgEmitWifi("disconnected", "", "", 0, 0);
 }

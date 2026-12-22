@@ -1,6 +1,7 @@
 #include "ble_provisioning.h"
 #include "wifi_manager_swgt.h"
 #include "button_led.h"
+#include "debug_telemetry.h"
 #include "pins.h"
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -100,6 +101,7 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
     statusChar = nullptr;
 
     Serial.printf("BLE: Tryb parowania (%s, max %d prób)\n", deviceId.c_str(), maxAttempts);
+    dbgEmitBle("advertising", deviceId, 0);
 
     BLEDevice::init(deviceId.c_str());
     BLEDevice::setPower(ESP_PWR_LVL_N0);
@@ -147,6 +149,13 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
     bool provisioned = false;
 
     while (millis() - startMs < timeoutMs) {
+        DebugCommand cmd = dbgPollCommand();
+        if (cmd == DebugCommand::StopAction) {
+            Serial.println("BLE: Przerwano komendą CMD:STOP.");
+            dbgEmitBle("stopped", "CMD:STOP", failedAttempts);
+            break;
+        }
+
         unsigned long now = millis();
         if (now - lastBlinkMs >= 150) {
             toggleLed();
@@ -156,17 +165,20 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
         if (clientConnectedEvent) {
             clientConnectedEvent = false;
             Serial.println("BLE: Klient połączony.");
+            dbgEmitBle("connected", deviceId, failedAttempts);
         }
 
         if (clientDisconnectedEvent) {
             clientDisconnectedEvent = false;
             Serial.println("BLE: Klient rozłączony.");
+            dbgEmitBle("disconnected", deviceId, failedAttempts);
         }
 
         if (lastRxBytes > 0) {
             int bytes = lastRxBytes;
             lastRxBytes = 0;
             Serial.printf("BLE: Odebrano pakiet (%d B)\n", bytes);
+            dbgEmitBle("rx", String(bytes) + " B", failedAttempts);
         }
 
         if (credentialsReceived) {
@@ -179,16 +191,19 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
 
             if (ssid.length() == 0) {
                 notifyStatus("INVALID_DATA");
+                dbgEmitBle("invalid_data", "pusty SSID", failedAttempts);
                 continue;
             }
 
             Serial.printf("BLE: Próba parowania %d/%d (SSID: %s)\n", failedAttempts + 1, maxAttempts, ssid.c_str());
+            dbgEmitBle("connecting", ssid, failedAttempts + 1);
             notifyStatus("CONNECTING");
 
             if (connectWiFiOnce(ssid, pass, WIFI_CONNECT_TIMEOUT_MS)) {
                 saveWiFi(ssid, pass);
                 notifyStatus("OK");
                 Serial.println("BLE: Zapisano Wi-Fi i połączono.");
+                dbgEmitBle("ok", ssid, failedAttempts + 1);
                 delay(2000);
                 provisioned = true;
                 break;
@@ -200,12 +215,14 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
             if (failedAttempts >= maxAttempts) {
                 notifyStatus("MAX_ATTEMPTS");
                 Serial.printf("BLE: Przekroczono limit %d prób parowania.\n", maxAttempts);
+                dbgEmitBle("max_attempts", ssid, failedAttempts);
                 delay(1500);
                 break;
             }
 
             notifyStatus("WIFI_FAILED");
             Serial.printf("BLE: Błąd Wi-Fi (%d/%d).\n", failedAttempts, maxAttempts);
+            dbgEmitBle("wifi_failed", ssid, failedAttempts);
         }
 
         delay(20);

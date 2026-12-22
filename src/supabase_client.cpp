@@ -1,6 +1,7 @@
 #include "supabase_client.h"
 #include "pins.h"
 #include "config.h"
+#include "debug_telemetry.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
@@ -147,6 +148,7 @@ static bool registerDevice(const String& deviceId) {
 
     int code = http.POST(payload);
     http.end();
+    dbgEmitCloud("devices", "POST", code, payload, code >= 200 && code < 300 ? "registered" : "error");
     return code >= 200 && code < 300;
 }
 
@@ -187,6 +189,7 @@ bool uploadMeasurement(const String& deviceId, const SensorData& data) {
 
     int code = http.POST(payload);
     http.end();
+    dbgEmitCloud("measurements", "POST", code, payload, code >= 200 && code < 300 ? "saved" : "error");
 
     if (code >= 200 && code < 300) {
         return true;
@@ -237,15 +240,18 @@ DeviceSettings fetchOrRegisterDevice(const String& deviceId) {
 
     if (code < 200 || code >= 300) {
         Serial.printf("Supabase: Błąd HTTP devices GET (%d)\n", code);
+        dbgEmitCloud("devices", "GET", code, "", "error");
         return settings;
     }
 
     body.trim();
+    dbgEmitCloud("devices", "GET", code, "", body);
     if (body == "[]" || body.length() < 5) {
         Serial.println("Supabase: Rejestracja nowego urządzenia...");
         if (registerDevice(deviceId)) {
             settings.valid = true;
         }
+        dbgEmitConfig(settings);
         return settings;
     }
 
@@ -264,6 +270,7 @@ DeviceSettings fetchOrRegisterDevice(const String& deviceId) {
         settings.nextScheduledWaterUtc = parseIsoUtc(nextStr);
     }
 
+    dbgEmitConfig(settings);
     return settings;
 }
 
@@ -299,6 +306,7 @@ bool reportWateringDone(const String& deviceId, const DeviceSettings& settings) 
 
     int code = http.PATCH(payload);
     http.end();
+    dbgEmitCloud("devices", "PATCH", code, payload, code >= 200 && code < 300 ? "updated" : "error");
 
     if (code >= 200 && code < 300) {
         return true;
