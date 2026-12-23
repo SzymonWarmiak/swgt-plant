@@ -96,18 +96,24 @@ def find_pio():
 
 def discover_firmware_targets():
     targets = []
-    src_dir = os.path.join(ROOT_DIR, "src")
-    if os.path.isdir(src_dir):
-        for fn in sorted(os.listdir(src_dir)):
-            if fn.endswith(".cpp") and "main" in fn.lower():
-                rel = f"src/{fn}"
-                targets.append({
-                    "label": f"{rel}  (Glowny firmware SWGT Plant)",
-                    "path": rel,
-                    "supports_mode": True,
-                    "prod_env": "esp32-c3-devkitm-1",
-                    "debug_env": "esp32-c3-debug",
-                })
+    weather_main = os.path.join(ROOT_DIR, "src", "weather_station", "main_weather_station.cpp")
+    if os.path.isfile(weather_main):
+        targets.append({
+            "label": "src/weather_station/main_weather_station.cpp  (SWGT Plant - ESP32-C3)",
+            "path": "src/weather_station/main_weather_station.cpp",
+            "supports_mode": True,
+            "prod_env": "esp32-c3-devkitm-1",
+            "debug_env": "esp32-c3-debug",
+        })
+    cam_main = os.path.join(ROOT_DIR, "src", "esp32_cam", "main_cam.cpp")
+    if os.path.isfile(cam_main):
+        targets.append({
+            "label": "src/esp32_cam/main_cam.cpp  (SWGT Intercom - ESP32-CAM)",
+            "path": "src/esp32_cam/main_cam.cpp",
+            "supports_mode": True,
+            "prod_env": "esp32-cam",
+            "debug_env": "esp32-cam-debug",
+        })
     pcb_test_dir = os.path.join(ROOT_DIR, "pcb_test")
     if os.path.isdir(pcb_test_dir):
         for fn in sorted(os.listdir(pcb_test_dir)):
@@ -574,12 +580,15 @@ class SwgtDebugApp(tk.Tk):
         return val.split(" ")[0] if val else ""
 
     def _start_clean_product(self):
-        if self.targets:
-            self.target_var.set(self.targets[0]["label"])
+        t = self._selected_target()
+        if t and not t["supports_mode"] and self.targets:
+            t = self.targets[0]
+            self.target_var.set(t["label"])
             self._on_target_change()
+        prod_env = t["prod_env"] if t else "esp32-c3-devkitm-1"
         self.mode_var.set("PRODUKT")
         self.no_sleep_var.set(False)
-        self._start_pio(upload=True, erase_first=True, forced_env="esp32-c3-devkitm-1")
+        self._start_pio(upload=True, erase_first=True, forced_env=prod_env)
 
     def _start_pio(self, upload=True, erase_first=False, forced_env=None):
         if self.flashing:
@@ -678,9 +687,9 @@ class SwgtDebugApp(tk.Tk):
             else:
                 self._append_log(f"=== ZAKONCZONO SUKCESEM ({env}) ===", "sens")
             if upload:
-                if env == "esp32-c3-debug":
+                if env.endswith("-debug"):
                     self.no_sleep_var.set(True)
-                elif env == "esp32-c3-devkitm-1":
+                elif env in ("esp32-c3-devkitm-1", "esp32-cam"):
                     self.no_sleep_var.set(False)
                 self.visited_states.clear()
                 self.after(600, lambda: self._connect_port(port))
@@ -1146,6 +1155,15 @@ class SwgtDebugApp(tk.Tk):
             sw2 = data.get("sw2", False)
             act = data.get("action", "")
             self.info_vars["btn"].set(f"SW1={'WCISNIETY' if sw1 else '0'} | SW2={'WCISNIETY' if sw2 else '0'} ({act})")
+
+        elif t == "cam":
+            ok = data.get("ok", False)
+            st = data.get("status", "")
+            b = data.get("bytes", 0)
+            ip = data.get("ip", "")
+            rem = data.get("remSec", 0)
+            url = data.get("url", "")
+            self._append_log(f"[KAMERA] ok={ok} status={st} bytes={b} ip={ip} rem={rem}s {url}", "sens" if ok else "err")
 
     def _process_queue(self):
         try:

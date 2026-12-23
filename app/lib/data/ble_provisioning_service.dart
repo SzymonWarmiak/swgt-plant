@@ -50,6 +50,8 @@ abstract interface class BleProvisioningService {
 
   Future<void> stopScan();
 
+  String? get lastProvisionedDeviceType;
+
   Future<List<DiscoveredWifiNetwork>> scanWifiOnDevice(
     DiscoveredSwgtDevice device, {
     bool forceRescan = false,
@@ -72,6 +74,10 @@ class FlutterBlueProvisioningService implements BleProvisioningService {
   final _wifiGuid = Guid(BleProvisioningUuids.wifiConfig);
   final _statusGuid = Guid(BleProvisioningUuids.status);
   final _wifiScanGuid = Guid(BleProvisioningUuids.wifiScan);
+  String? _lastProvisionedDeviceType;
+
+  @override
+  String? get lastProvisionedDeviceType => _lastProvisionedDeviceType;
 
   @override
   bool get isSupported =>
@@ -383,19 +389,24 @@ class FlutterBlueProvisioningService implements BleProvisioningService {
         );
       }
 
+      _lastProvisionedDeviceType = 'plant_station';
       var resolvedDeviceId = device.name.trim().toUpperCase();
-      final hasSwgtName = RegExp(r'^SWGT-[A-Z0-9]{4,}$')
-          .hasMatch(resolvedDeviceId);
-      if (infoChar != null && !hasSwgtName) {
+      if (infoChar != null) {
         step = 'odczyt ID';
         try {
           final rawInfo = await infoChar.read();
           final decoded = jsonDecode(utf8.decode(rawInfo));
-          if (decoded is Map<String, dynamic> &&
-              decoded['device_id'] is String) {
-            resolvedDeviceId = (decoded['device_id'] as String)
-                .trim()
-                .toUpperCase();
+          if (decoded is Map<String, dynamic>) {
+            if (decoded['device_id'] is String &&
+                (decoded['device_id'] as String).trim().isNotEmpty) {
+              resolvedDeviceId = (decoded['device_id'] as String)
+                  .trim()
+                  .toUpperCase();
+            }
+            if (decoded['type'] is String &&
+                (decoded['type'] as String).trim().isNotEmpty) {
+              _lastProvisionedDeviceType = (decoded['type'] as String).trim();
+            }
           }
         } on Object {
           resolvedDeviceId = device.name.trim().toUpperCase();

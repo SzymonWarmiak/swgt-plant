@@ -12,3 +12,5 @@ pcb/**/__Previews/
 *.PrjPcbStructure
 tools/logs/
 tools/__pycache__/
+
+app/android/app/google-services.json

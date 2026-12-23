@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/ble_provisioning_service.dart';
 import '../../data/device_repository.dart';
 import '../../models/device_config.dart';
+import '../../models/saved_device.dart';
 import '../app_theme.dart';
 
 enum _OnboardingMode { bluetooth, shareCode }
@@ -16,6 +17,7 @@ class OnboardingPage extends StatefulWidget {
     required this.bleService,
     required this.onConnected,
     required this.onDemoMode,
+    this.existingDevices = const [],
     this.onBack,
   });
 
@@ -23,6 +25,7 @@ class OnboardingPage extends StatefulWidget {
   final BleProvisioningService bleService;
   final ValueChanged<DeviceConfig> onConnected;
   final VoidCallback onDemoMode;
+  final List<SavedDevice> existingDevices;
   final VoidCallback? onBack;
 
   @override
@@ -35,7 +38,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
   final _shareCodeController = TextEditingController();
   final _ssidController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _bleNameController = TextEditingController();
 
   late _OnboardingMode _mode;
   StreamSubscription<List<DiscoveredSwgtDevice>>? _scanSub;
@@ -73,7 +75,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
     _shareCodeController.dispose();
     _ssidController.dispose();
     _passwordController.dispose();
-    _bleNameController.dispose();
     super.dispose();
   }
 
@@ -182,9 +183,18 @@ class _OnboardingPageState extends State<OnboardingPage> {
         setState(() => _statusMessage = 'Rejestrowanie urządzenia w Supabase…');
       }
 
+      final deviceType =
+          widget.bleService.lastProvisionedDeviceType ?? 'plant_station';
+      final autoName = _generateAutoDeviceName(
+        deviceId: deviceId,
+        deviceType: deviceType,
+        existing: widget.existingDevices,
+      );
+
       final device = await widget.repository.connectDevice(
         deviceId: deviceId,
-        name: _bleNameController.text,
+        name: autoName,
+        deviceType: deviceType,
       );
       widget.onConnected(device);
     } on BleProvisioningException catch (error) {
@@ -591,20 +601,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          TextFormField(
-            controller: _bleNameController,
-            enabled: !_saving,
-            decoration: const InputDecoration(
-              labelText: 'Nazwa rośliny lub doniczki',
-              hintText: 'Monstera w salonie',
-              prefixIcon: Icon(Icons.eco_rounded),
-              border: OutlineInputBorder(),
-            ),
-            validator: (value) => value == null || value.trim().isEmpty
-                ? 'Nadaj urządzeniu nazwę.'
-                : null,
-          ),
           if (_statusMessage != null) ...[
             const SizedBox(height: 14),
             Container(
@@ -713,6 +709,26 @@ class _OnboardingPageState extends State<OnboardingPage> {
       ),
     );
   }
+}
+
+String _generateAutoDeviceName({
+  required String deviceId,
+  required String deviceType,
+  required List<SavedDevice> existing,
+}) {
+  final normalizedId = deviceId.trim().toUpperCase();
+  for (final item in existing) {
+    if (item.deviceId == normalizedId && item.name.trim().isNotEmpty) {
+      return item.name.trim();
+    }
+  }
+  final sameTypeCount = existing
+      .where((item) => item.deviceType == deviceType)
+      .length;
+  if (deviceType == 'intercom_cam') {
+    return sameTypeCount == 0 ? 'Domofon' : 'Domofon ${sameTypeCount + 1}';
+  }
+  return 'Stacja pogodowa ${sameTypeCount + 1}';
 }
 
 IconData _wifiSignalIcon(int rssi) {

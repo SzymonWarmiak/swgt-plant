@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/ble_provisioning_service.dart';
 import 'data/device_repository.dart';
+import 'data/intercom_repository.dart';
 import 'data/mock_device_repository.dart';
 import 'data/mock_weather_repository.dart';
 import 'data/supabase_device_repository.dart';
@@ -15,6 +16,7 @@ import 'services/background_sync_service.dart';
 import 'services/plant_notification_service.dart';
 import 'ui/app_theme.dart';
 import 'ui/pages/device_hub_page.dart';
+import 'ui/pages/intercom_shell.dart';
 import 'ui/pages/onboarding_page.dart';
 import 'ui/weather_app_shell.dart';
 
@@ -30,12 +32,14 @@ class WeatherStationApp extends StatefulWidget {
     super.key,
     this.repository,
     this.deviceRepository,
+    this.intercomRepository,
     this.bleService,
     this.initialDeviceId,
   });
 
   final WeatherRepository? repository;
   final DeviceRepository? deviceRepository;
+  final IntercomRepository? intercomRepository;
   final BleProvisioningService? bleService;
   final String? initialDeviceId;
 
@@ -47,6 +51,7 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
   SharedPreferences? _preferences;
   late final BleProvisioningService _bleService;
   late final MockDeviceRepository _mockDeviceRepository;
+  late final MockIntercomRepository _mockIntercomRepository;
   bool _ready = false;
   bool _darkMode = false;
   bool _demoMode = false;
@@ -60,6 +65,10 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
       widget.deviceRepository ??
       (_demoMode ? _mockDeviceRepository : const SupabaseDeviceRepository());
 
+  IntercomRepository get _intercomRepository =>
+      widget.intercomRepository ??
+      (_demoMode ? _mockIntercomRepository : const SupabaseIntercomRepository());
+
   WeatherRepository get _weatherRepository {
     if (_demoMode) return MockWeatherRepository();
     return widget.repository ?? const SupabaseWeatherRepository();
@@ -70,6 +79,7 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
     super.initState();
     _bleService = widget.bleService ?? FlutterBlueProvisioningService();
     _mockDeviceRepository = MockDeviceRepository();
+    _mockIntercomRepository = MockIntercomRepository();
     _loadPreferences();
   }
 
@@ -215,6 +225,7 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
       return OnboardingPage(
         repository: _deviceRepository,
         bleService: _bleService,
+        existingDevices: _devices,
         onConnected: _connectDevice,
         onDemoMode: _startDemoMode,
         onBack: _devices.isNotEmpty
@@ -224,6 +235,18 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
     }
     final active = _activeDevice;
     if (active != null) {
+      if (active.deviceType == 'intercom_cam') {
+        return IntercomShell(
+          intercomRepository: _intercomRepository,
+          deviceRepository: _deviceRepository,
+          deviceId: active.deviceId,
+          deviceName: active.displayName,
+          darkMode: _darkMode,
+          onThemeChanged: _setDarkMode,
+          onRemoveDevice: _removeActiveDevice,
+          onBackToHub: () => setState(() => _activeDevice = null),
+        );
+      }
       return WeatherAppShell(
         repository: _weatherRepository,
         deviceRepository: _deviceRepository,
@@ -243,6 +266,7 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
       devices: _devices,
       weatherRepository: _weatherRepository,
       deviceRepository: _deviceRepository,
+      intercomRepository: _intercomRepository,
       darkMode: _darkMode,
       onThemeChanged: _setDarkMode,
       onSelectDevice: _selectDevice,
@@ -253,7 +277,7 @@ class _WeatherStationAppState extends State<WeatherStationApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Plant',
+      title: 'SWGT Smart Home',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

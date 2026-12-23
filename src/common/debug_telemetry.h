@@ -2,8 +2,10 @@
 #define DEBUG_TELEMETRY_H
 
 #include <Arduino.h>
-#include "sensors.h"
-#include "supabase_client.h"
+#ifndef SWGT_DEVICE_CAM
+#include "../weather_station/sensors.h"
+#include "../weather_station/supabase_client.h"
+#endif
 
 enum class DebugCommand {
     None,
@@ -27,10 +29,15 @@ void dbgEmitWakeup(const char* wakeupLabel);
 void dbgEmitWifiScan();
 void dbgEmitWifi(const char* status, const String& ssid, const String& ip, int rssi, int attempt);
 void dbgEmitBle(const char* status, const String& info, int attempt);
-void dbgEmitSensors(const SensorData& data);
 void dbgEmitCloud(const char* endpoint, const char* method, int httpCode, const String& txJson, const String& rxSummary);
+void dbgEmitButtons(bool sw1, bool sw2, const char* action);
+
+#ifndef SWGT_DEVICE_CAM
+void dbgEmitSensors(const SensorData& data);
 void dbgEmitConfig(const DeviceSettings& cfg);
 void dbgEmitPump(bool active, int durationSec, const char* reason, bool waterOk);
-void dbgEmitButtons(bool sw1, bool sw2, const char* action);
+#else
+void dbgEmitCam(bool ok, int bytes, const char* status, const String& url, const String& localIp, int remSec);
+#endif
 
 #endif

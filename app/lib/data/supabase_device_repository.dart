@@ -16,6 +16,7 @@ class SupabaseDeviceRepository implements DeviceRepository {
   Future<DeviceConfig> connectDevice({
     required String deviceId,
     required String name,
+    String deviceType = 'plant_station',
   }) async {
     final normalizedId = deviceId.trim().toUpperCase();
     final trimmedName = name.trim();
@@ -24,6 +25,9 @@ class SupabaseDeviceRepository implements DeviceRepository {
       final changes = <String, dynamic>{};
       if (trimmedName.isNotEmpty && existing.name != trimmedName) {
         changes['name'] = trimmedName;
+      }
+      if (deviceType.isNotEmpty && existing.deviceType != deviceType) {
+        changes['device_type'] = deviceType;
       }
       if (existing.shareCode == null || existing.shareCode!.trim().isEmpty) {
         changes['share_code'] = _generateShareCode();
@@ -39,7 +43,7 @@ class SupabaseDeviceRepository implements DeviceRepository {
         body: jsonEncode({
           'device_id': normalizedId,
           'name': trimmedName,
-          'device_type': 'plant_station',
+          'device_type': deviceType,
           'sleep_interval_min': 30,
           'share_code': _generateShareCode(),
           'auto_water_enabled': false,

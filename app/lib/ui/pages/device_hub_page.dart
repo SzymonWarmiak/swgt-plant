@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../data/device_repository.dart';
+import '../../data/intercom_repository.dart';
 import '../../data/weather_repository.dart';
 import '../../models/device_config.dart';
+import '../../models/intercom_state.dart';
 import '../../models/saved_device.dart';
 import '../../models/weather_reading.dart';
 import '../app_theme.dart';
@@ -15,6 +17,7 @@ class DeviceHubPage extends StatefulWidget {
     required this.devices,
     required this.weatherRepository,
     required this.deviceRepository,
+    required this.intercomRepository,
     required this.darkMode,
     required this.onThemeChanged,
     required this.onSelectDevice,
@@ -24,6 +27,7 @@ class DeviceHubPage extends StatefulWidget {
   final List<SavedDevice> devices;
   final WeatherRepository weatherRepository;
   final DeviceRepository deviceRepository;
+  final IntercomRepository intercomRepository;
   final bool darkMode;
   final ValueChanged<bool> onThemeChanged;
   final ValueChanged<SavedDevice> onSelectDevice;
@@ -64,6 +68,26 @@ class _DeviceHubPageState extends State<DeviceHubPage> {
   }
 
   Future<void> _loadSummary(SavedDevice device) async {
+    if (device.deviceType == 'intercom_cam') {
+      IntercomState? intercomState;
+      try {
+        intercomState = await widget.intercomRepository.getState(
+          device.deviceId,
+        );
+      } on Object {
+        intercomState = null;
+      }
+      if (mounted) {
+        setState(() {
+          _summaries[device.deviceId] = _DeviceSummary(
+            intercomState: intercomState,
+            loaded: true,
+          );
+        });
+      }
+      return;
+    }
+
     WeatherReading? latest;
     DeviceConfig? config;
     try {
@@ -190,13 +214,15 @@ class _DeviceHubPageState extends State<DeviceHubPage> {
 
 class _DeviceSummary {
   const _DeviceSummary({
-    required this.latest,
-    required this.config,
+    this.latest,
+    this.config,
+    this.intercomState,
     required this.loaded,
   });
 
   final WeatherReading? latest;
   final DeviceConfig? config;
+  final IntercomState? intercomState;
   final bool loaded;
 }
 
@@ -213,21 +239,16 @@ class _DeviceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final latest = summary?.latest;
-    final sleepMin = summary?.config?.sleepIntervalMin ?? 30;
-    final online =
-        latest != null &&
-        DateTime.now().difference(latest.recordedAt) <=
-            onlineWindowDuration(sleepMin);
     final isIntercom = device.deviceType == 'intercom_cam';
     final accent = isIntercom ? AppColors.blue : AppColors.green;
-    final soilValues = <double>[
-      if (latest?.soilMoisture1 != null) latest!.soilMoisture1!,
-      if (latest?.soilMoisture2 != null) latest!.soilMoisture2!,
-    ];
-    final avgSoil = soilValues.isEmpty
-        ? null
-        : soilValues.reduce((a, b) => a + b) / soilValues.length;
+
+    final latest = summary?.latest;
+    final sleepMin = summary?.config?.sleepIntervalMin ?? 30;
+    final online = isIntercom
+        ? (summary?.intercomState?.isEffectivelyAwake ?? false)
+        : (latest != null &&
+              DateTime.now().difference(latest.recordedAt) <=
+                  onlineWindowDuration(sleepMin));
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -290,72 +311,116 @@ class _DeviceTile extends StatelessWidget {
                     color: AppColors.green,
                   ),
                 )
-              else if (latest == null)
-                const Text(
-                  'Brak pomiarów',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
-                )
-              else ...[
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      '${latest.temperature.toStringAsFixed(1)}°C',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: Theme.of(context).colorScheme.onSurface,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${latest.humidity.toStringAsFixed(0)}%',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.blue,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    if (avgSoil != null) ...[
-                      const Icon(
-                        Icons.grass_rounded,
-                        size: 14,
-                        color: AppColors.green,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        '${avgSoil.toStringAsFixed(0)}%',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    if (latest.waterLevelOk != null)
-                      Icon(
-                        latest.waterLevelOk!
-                            ? Icons.water_drop_rounded
-                            : Icons.water_drop_outlined,
-                        size: 14,
-                        color: latest.waterLevelOk!
-                            ? AppColors.green
-                            : Theme.of(context).colorScheme.error,
-                      ),
-                  ],
-                ),
-              ],
+              else if (isIntercom)
+                _buildIntercomFooter(summary?.intercomState)
+              else
+                _buildPlantFooter(context, latest),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildIntercomFooter(IntercomState? st) {
+    final awake = st?.isEffectivelyAwake ?? false;
+    final lastRing = st?.lastRingAt;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          awake ? 'Podgląd aktywny' : 'Czuwanie',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: awake ? AppColors.blue : AppColors.muted,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          lastRing != null
+              ? 'Dzwonek: ${lastRing.hour.toString().padLeft(2, '0')}:${lastRing.minute.toString().padLeft(2, '0')}'
+              : 'Brak dzwonków',
+          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPlantFooter(BuildContext context, WeatherReading? latest) {
+    if (latest == null) {
+      return const Text(
+        'Brak pomiarów',
+        style: TextStyle(fontSize: 12, color: AppColors.muted),
+      );
+    }
+    final soilValues = <double>[
+      if (latest.soilMoisture1 != null) latest.soilMoisture1!,
+      if (latest.soilMoisture2 != null) latest.soilMoisture2!,
+    ];
+    final avgSoil = soilValues.isEmpty
+        ? null
+        : soilValues.reduce((a, b) => a + b) / soilValues.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              '${latest.temperature.toStringAsFixed(1)}°C',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: Theme.of(context).colorScheme.onSurface,
+                letterSpacing: -0.5,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${latest.humidity.toStringAsFixed(0)}%',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.blue,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            if (avgSoil != null) ...[
+              const Icon(
+                Icons.grass_rounded,
+                size: 14,
+                color: AppColors.green,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                '${avgSoil.toStringAsFixed(0)}%',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            if (latest.waterLevelOk != null)
+              Icon(
+                latest.waterLevelOk!
+                    ? Icons.water_drop_rounded
+                    : Icons.water_drop_outlined,
+                size: 14,
+                color: latest.waterLevelOk!
+                    ? AppColors.green
+                    : Theme.of(context).colorScheme.error,
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -1,13 +1,16 @@
-# SWGT Plant — ESP32-C3 Smart Plant Monitoring & Watering System
+# SWGT Smart Home — Rodzina urządzeń IoT (ESP32-C3 & ESP32-CAM)
 
-Autonomiczny system monitorowania warunków środowiskowych i automatycznego podlewania roślin oparty na **ESP32-C3 SuperMini**, dwuwarstwowej płytce PCB z **Altium Designer** oraz wielourządzeniowej aplikacji **Flutter** (Android / Web) dla rodziny **SWGT**.
+Modułowy ekosystem urządzeń smart home oparty na wspólnym rdzeniu **SWGT Core** (`BLE provisioning`, skan Wi-Fi 2.4 GHz, trwałe ID `SWGT-XXXX` w NVS, telemetria FSM) oraz jednej wielourządzeniowej aplikacji **Flutter — SWGT Smart Home** (Android / Web).
 
-Każda płytka przy pierwszym uruchomieniu generuje i trwale zapamiętuje w NVS swoje unikalne ID z rodziny **`SWGT-XXXX`** (na podstawie fabrycznego MAC), skanuje i konfiguruje Wi-Fi przez **Bluetooth LE** oraz pracuje cyklicznie w konfigurowalnym trybie **Deep Sleep**.
+### Urządzenia w rodzinie SWGT
+1. **SWGT Plant (`plant_station`)** — autonomiczna stacja pogodowa i system nawadniania roślin na **ESP32-C3 SuperMini** + dwuwarstwowej płytce PCB (Altium Designer).
+2. **SWGT Intercom (`intercom_cam`)** — smart domofon z kamerą na **AI-Thinker ESP32-CAM (OV2640)** z wybudzaniem sprzętowym z dzwonka, podglądem na żywo LAN MJPEG / Cloud, historią zdjęć i opcją podtrzymania wybudzenia.
 
 ---
 
-## Sprzęt i projekt PCB (Rev 1.0 · 86.5 × 85.5 mm)
+## Sprzęt i prototypy
 
+### SWGT Plant — PCB Rev 1.0 (86.5 × 85.5 mm · ESP32-C3)
 | Zmontowana płytka | Widok 3D (Altium) |
 | :---: | :---: |
 | ![Zmontowana płytka PCB](docs/images/pcb_assembled.jpg) | ![Widok 3D PCB](docs/images/pcb_3d.jpg) |
@@ -16,17 +19,34 @@ Każda płytka przy pierwszym uruchomieniu generuje i trwale zapamiętuje w NVS 
 | :---: | :---: |
 | ![Layout 2D PCB](docs/images/pcb_layout_2d.jpg) | ![Schemat elektryczny](docs/images/schematic.jpg) |
 
+### SWGT Intercom — Prototyp domofonu (ESP32-CAM + OV2640)
+| Prototyp z przyciskiem dzwonka i anteną zewnętrzną |
+| :---: |
+| ![Prototyp domofonu ESP32-CAM](docs/images/intercom_prototype.jpg) |
+
 ---
 
-## Maszyna stanów (`AppState` FSM)
+## Aplikacja mobilna (`SWGT Smart Home`)
 
-Cały cykl pracy firmware odbywa się jednorazowo w `setup()`, po czym układ usypia się na **konfigurowalny czas Deep Sleep** (domyślnie **30 min**, ustawiany presetami w aplikacji i cache'owany w NVS) lub do wciśnięcia dowolnego przycisku:
+| Multi-Device Hub | Stacja pogodowa (Pulpit) | Parowanie BLE |
+| :---: | :---: | :---: |
+| ![Hub urządzeń SWGT](docs/images/app_hub.png) | ![Pulpit stacji pogodowej](docs/images/app_plant_dashboard.jpg) | ![Parowanie BLE SWGT](docs/images/app_ble_pairing.png) |
+
+| Domofon — Podgląd na żywo (`LAN MJPEG`) | Domofon — Czuwanie (`Deep Sleep`) |
+| :---: | :---: |
+| ![Podgląd na żywo domofonu](docs/images/app_intercom_live.jpg) | ![Domofon w trybie Deep Sleep](docs/images/app_intercom_sleep.jpg) |
+
+---
+
+## Maszyny stanów (`FSM`)
+
+### 1. Stacja pogodowa i nawadnianie (`src/weather_station/main_weather_station.cpp`)
 
 ```mermaid
 flowchart TD
-    A["Init (I/O, odczyt/generacja SWGT-XXXX)"] --> B["CheckButton (SW1 / SW2)"]
-    B -->|"SW1 >= 10 s"| C["FactoryReset (czyści Wi-Fi, zachowuje ID)"]
-    C --> D["BlePairing (SWGT-XXXX, skan Wi-Fi 2.4 GHz, max 5 prób)"]
+    A["Init (I/O, ID SWGT-XXXX)"] --> B["CheckButton (SW1 / SW2)"]
+    B -->|"SW1 >= 10 s"| C["FactoryReset (czyści Wi-Fi, zostawia ID)"]
+    C --> D["BlePairing (type=plant_station, skan Wi-Fi 2.4 GHz)"]
     B -->|"SW1 3-9 s lub brak Wi-Fi"| D
     B -->|"SW2 >= 1.5 s"| E["ConnectWiFi (manualWater=true)"]
     B -->|"Timer Deep Sleep / krótki klik"| F["ConnectWiFi (3 próby)"]
@@ -41,74 +61,86 @@ flowchart TD
     I --> J
 ```
 
-### Kluczowe mechanizmy działania
-- **Trwałe ID płytki (`swgt_id`):** generowane raz przy pierwszym starcie z fabrycznego MAC; Factory Reset kasuje wyłącznie dane Wi-Fi (`swgt_wifi`).
-- **Parowanie BLE z listą sieci Wi-Fi 2.4 GHz:** przed uruchomieniem radia BLE płytka skanuje widoczne sieci 2.4 GHz i udostępnia je aplikacji (`9a500005-...`) — użytkownik wybiera sieć z listy i wpisuje samo hasło.
-- **Programowalny Deep Sleep (`swgt_cfg`):** interwał uśpienia wybierany presetami w aplikacji (`5 min` – `6 godz.`, domyślnie `30 min`), zapisywany lokalnie w NVS jako fallback offline; próg alertu braku pomiarów skaluje się automatycznie.
-- **Odporność odczytu:** `BMP280` (temperatura i ciśnienie) wykrywany jest automatycznie na `0x76`/`0x77`; przy chwilowym braku odpowiedzi `DHT11` układ używa ostatniej poprawnej wilgotności z pamięci RTC, nie tracąc pozostałych pomiarów.
-- **Bezpieczne podlewanie:** przed włączeniem pompki układ raportuje zdarzenie do chmury, **wyłącza radio Wi-Fi** (odciążenie linii 5 V) i rozpędza pompkę sprzętowym **Soft-Startem PWM 1 kHz** (`600 ms` rampa na `IRL540N`, zabezpieczenie `1–15 s` + kontrola pływaka `J4`).
-- **Multi-Device Hub (rodzina SWGT):** ekran główny aplikacji wyświetla siatkę podłączonych urządzeń z minimalistycznymi odczytami i umożliwia dodawanie kolejnych płytek SWGT (`device_type`).
+### 2. Smart domofon z kamerą (`src/esp32_cam/main_cam.cpp`)
 
-### Obsługa przycisków i diody statusowej `D1`
+```mermaid
+flowchart TD
+    A["Init (I/O, ID SWGT-XXXX)"] --> B["CheckButton (PAIR/RST / Dzwonek IO13)"]
+    B -->|"IO14 >= 10 s"| C["FactoryReset (czyści Wi-Fi)"]
+    C --> D["BlePairing (type=intercom_cam, skan Wi-Fi 2.4 GHz)"]
+    B -->|"IO14 3-9 s lub brak Wi-Fi"| D
+    D -->|OK| R["Restart (zwalnia RAM przed kamerą)"]
+    D -->|Timeout| H["DeepSleep (kamera OFF, EXT0 IO13)"]
+    B -->|"Dzwonek IO13 / Start"| E["InitCamera (OV2640 PSRAM) + ConnectWiFi"]
+    E --> F["RingCapture (zdjęcie JPEG -> chmura + push)"]
+    F --> G["ActiveWindow (2 min: LAN MJPEG + opcja Cloud Live + Flash)"]
+    G -->|"Przedłuż (+2 min) / Podtrzymuj"| G
+    G -->|"Koniec okna / Uśpij teraz"| H
+```
 
-| Przycisk / Zdarzenie | Akcja | Sygnalizacja `D1` (GPIO 10) |
-| :--- | :--- | :--- |
-| **`SW1` (`PAIR/RST`)** — krótki klik | Wybudzenie, pomiar i synchronizacja | Szybkie miganie (Wi-Fi) → 1 błyśnięcie (zapisano) |
-| **`SW1` (`PAIR/RST`)** — przytrzymanie `3–9 s` | Tryb parowania Wi-Fi przez BLE | Wolne miganie (okno BLE) → szybkie miganie |
-| **`SW1` (`PAIR/RST`)** — przytrzymanie `≥ 10 s` | Factory Reset (kasuje Wi-Fi, zostawia ID) | 5 szybkich błyśnięć → tryb BLE |
-| **`SW2` (`WAKE/WATER`)** — krótki klik | Wybudzenie, pomiar i synchronizacja | Jak wyżej |
-| **`SW2` (`WAKE/WATER`)** — przytrzymanie `≥ 1.5 s` | Ręczne podlewanie (działa też offline) | Światło ciągłe → 2 błyśnięcia → miganie podczas pracy pompki |
+### Kluczowe mechanizmy wspólne (`src/common/`)
+- **Trwałe ID płytki (`swgt_id`):** generowane raz z fabrycznego MAC (`SWGT-XXXX`); Factory Reset kasuje wyłącznie zapisane Wi-Fi (`swgt_wifi`).
+- **Parowanie BLE ze skanem Wi-Fi 2.4 GHz:** przed startem BLE płytka skanuje widoczne sieci i przekazuje je aplikacji (`9a500005-...`) razem ze swoim typem (`plant_station` / `intercom_cam`). Aplikacja automatycznie rozpoznaje urządzenie i nadaje nazwę (`Stacja pogodowa 1`, `Domofon`).
+- **Oszczędzanie energii (Deep Sleep):**
+  - Stacja pogodowa usypia na konfigurowalny czas (`5 min` – `6 godz.`, domyślnie `30 min`) z dynamicznym progiem alertu braku pomiarów.
+  - Domofon ESP32-CAM podczas uśpienia sprzętowo odcina zasilanie kamery OV2640 (`CAM_PIN_PWDN = HIGH` + `rtc_gpio_hold_en`), gasi diody `GPIO 33` i `GPIO 4` i budzi się natychmiast po zwarciu dzwonka **`IO13` → `GND`**.
 
 ---
 
-## Pinout (`ESP32-C3 SuperMini`)
+## Pinout
 
+### SWGT Plant (`ESP32-C3 SuperMini`)
 | Pin | Złącze / Element | Funkcja |
 | :--- | :--- | :--- |
-| **GPIO 0** | `J2` (ARK 3-pin) | Czujnik wilgotności gleby #1 (ADC1) |
-| **GPIO 1** | `J3` (ARK 3-pin) | Czujnik wilgotności gleby #2 (ADC1) |
-| **GPIO 2** | `P8` (Header 1×3) | `DHT11` — wilgotność powietrza |
-| **GPIO 3** | `SW1` (`R6` 10 kΩ) | Przycisk `PAIR/RST` (wybudzanie, BLE, Factory Reset) |
-| **GPIO 4** | `SW2` (`R7` 10 kΩ) | Przycisk `WAKE/WATER` (wybudzanie, ręczne podlewanie) |
-| **GPIO 5** | `Q1` / `J1` (`R3` 220 Ω, `R4` 10 kΩ) | Sterowanie pompką 5 V — MOSFET `IRL540N` + `1N4007` (PWM) |
-| **GPIO 7** | `J4` (ARK 2-pin) | Czujnik poziomu wody (`INPUT_PULLUP`, `HIGH` = woda OK, `LOW` = brak wody) |
-| **GPIO 8 / 9** | `P2` (Header 1×5) | Magistrala I2C (`SDA` / `SCL`) — `BMP280` |
-| **GPIO 10** | `D1` (`R5` 220 Ω) | Dioda LED statusowa |
+| **GPIO 0 / 1** | `J2` / `J3` | Czujniki wilgotności gleby #1 i #2 (ADC1) |
+| **GPIO 2** | `P8` | `DHT11` — wilgotność powietrza (z fallbackiem RTC) |
+| **GPIO 3** | `SW1` (`R6` 10 kΩ) | Przycisk `PAIR/RST` (klik: wake, `3–9 s`: BLE, `≥ 10 s`: Factory Reset) |
+| **GPIO 4** | `SW2` (`R7` 10 kΩ) | Przycisk `WAKE/WATER` (klik: wake, `≥ 1.5 s`: ręczne podlewanie) |
+| **GPIO 5** | `Q1` / `J1` | Pompka 5 V — MOSFET `IRL540N` + `1N4007` (Soft-Start PWM 1 kHz, 600 ms) |
+| **GPIO 7** | `J4` | Pływak poziomu wody (`INPUT_PULLUP`, `HIGH` = woda OK, `LOW` = brak wody) |
+| **GPIO 8 / 9** | `P2` | Magistrala I2C (`SDA` / `SCL`) — `BMP280` |
+| **GPIO 10** | `D1` | Dioda LED statusowa |
+
+### SWGT Intercom (`AI-Thinker ESP32-CAM`)
+| Pin | Funkcja | Uwagi |
+| :--- | :--- | :--- |
+| **GPIO 13** | Dzwonek (`SW_RING`) | Zwarcie do `GND` budzi z Deep Sleep (`EXT0`), zalecany pull-up `10 kΩ` do `3V3` |
+| **GPIO 14** | Przycisk `PAIR/RST` | `3–9 s` = BLE, `≥ 10 s` = Factory Reset |
+| **GPIO 4** | Dioda Flash LED | Doświetlenie sterowane z aplikacji (blokowane `LOW` w Deep Sleep) |
+| **GPIO 32** | `CAM_PIN_PWDN` | Sprzętowe odcięcie zasilania kamery OV2640 (`HIGH` w Deep Sleep) |
+| **GPIO 33** | Czerwona dioda statusowa | Active `LOW`, blokowana `HIGH` (zgaszona) w Deep Sleep |
 
 ---
 
 ## Struktura projektu
 
-- `include/` — mapa pinów i stałych (`pins.h`) oraz szablon konfiguracji (`config_template.h`).
-- `src/` — modularny firmware produkcyjny (`main`, `ble_provisioning`, `wifi_manager_swgt`, `sensors`, `irrigation`, `button_led`, `power_manager`, `debug_telemetry`, klient chmury).
-- `pcb_test/` — niezależny firmware diagnostyczny z lokalnym serwerem WWW i podglądem każdego pinu PCB na żywo.
-- `tools/` — programator i live FSM debugger GUI w Pythonie (`swgt_debug_gui.py`, `run_debug_gui.bat`) z trybem `Clean Start (Produkt)`, podglądem czujników, skanem Wi-Fi i raportowaniem `.txt`.
-- `pcb/PlantWatering_PCB/` — schemat, projekt PCB (Altium Designer) i paczka produkcyjna Gerber.
-- `app/` — aplikacja mobilna/webowa Flutter (Multi-Device Hub, parowanie BLE z wyborem Wi-Fi, presety Deep Sleep, kody dostępu, wykresy, harmonogram, powiadomienia, widżet Android).
+- `include/` — mapy pinów (`pins.h`, `pins_plant.h`, `pins_cam.h`) i szablon konfiguracji (`config_template.h`).
+- `src/common/` — wspólny rdzeń SWGT (`ble_provisioning`, `wifi_manager_swgt`, `button_led`, `debug_telemetry`).
+- `src/weather_station/` — firmware stacji pogodowej (`main_weather_station.cpp`, sensory, podlewanie, Deep Sleep).
+- `src/esp32_cam/` — firmware domofonu (`main_cam.cpp`, sterownik OV2640, serwer MJPEG, upload JPEG i stan wybudzenia).
+- `pcb_test/` — niezależny firmware diagnostyczny z lokalnym serwerem WWW do testowania PCB Rev 1.0.
+- `tools/` — desktopowy programator i live FSM debugger GUI w Pythonie (`swgt_debug_gui.py`, `run_debug_gui.bat`) z wyborem firmware, trybem `Clean Start (Produkt)` i raportami `.txt`.
+- `pcb/PlantWatering_PCB/` — schemat, projekt PCB (Altium Designer) i Gerbery.
+- `app/` — aplikacja mobilna/webowa **SWGT Smart Home** (Multi-Device Hub, parowanie BLE ze skanem Wi-Fi, ekran stacji pogodowej, ekran domofonu z podglądem LAN MJPEG / Cloud Live, udostępnianie kodem, widżet Android).
 
 ---
 
 ## Szybki start
 
-### Firmware produkcyjny (PlatformIO)
-```bash
-pio run -t upload
-```
-*(Jeśli układ śpi w Deep Sleep: przytrzymaj `BOOT`, kliknij `RST`, puść `BOOT`.)*
-
 ### Programator i Live FSM Debugger GUI (`tools/`)
 ```bash
 tools\run_debug_gui.bat
 ```
-*(Pozwala wybrać cel `DEBUG` / `PRODUKT` / `pcb-test`, wykonać **Clean Start (Produkt)** z pełnym wyczyszczeniem Flash/NVS oraz podglądać maszynę stanów i czujniki na żywo z zapisem raportu `.txt`.)*
+*(Wybierasz docelowy firmware `main_weather_station.cpp` / `main_cam.cpp` / `pcb_test`, tryb `DEBUG`, `PRODUKT` lub `Clean Start (Produkt)` i podglądasz pracę na żywo.)*
 
-### Tester sprzętowy płytki (`pcb_test`)
+### Kompilacja PlatformIO (CLI)
 ```bash
-pio run -e pcb-test -t upload -t monitor
+pio run -e esp32-c3-devkitm-1 -t upload   # Stacja pogodowa (PRODUKT)
+pio run -e esp32-cam -t upload            # Domofon ESP32-CAM (PRODUKT)
+pio run -e pcb-test -t upload             # Web PCB Tester
 ```
-*(Stawia Wi-Fi `SWGT-TEST` / `12345678` z panelem pod `http://192.168.4.1/`.)*
 
-### Aplikacja Flutter
+### Aplikacja Flutter (`SWGT Smart Home`)
 ```bash
 cd app
 flutter pub get

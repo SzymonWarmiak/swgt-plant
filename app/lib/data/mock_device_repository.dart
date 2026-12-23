@@ -29,10 +29,11 @@ class MockDeviceRepository implements DeviceRepository {
   Future<DeviceConfig> connectDevice({
     required String deviceId,
     required String name,
+    String deviceType = 'plant_station',
   }) async {
     await _simulateDelay();
     _config = null;
-    return _device(deviceId, name: name);
+    return _device(deviceId, name: name).copyWith(deviceType: deviceType);
   }
 
   @override

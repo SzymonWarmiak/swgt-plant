@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'dart:convert';
 import 'package:weather_station_app/data/ble_provisioning_service.dart';
 import 'package:weather_station_app/data/device_repository.dart';
+import 'package:weather_station_app/data/intercom_repository.dart';
 import 'package:weather_station_app/data/mock_device_repository.dart';
 import 'package:weather_station_app/data/mock_weather_repository.dart';
 import 'package:weather_station_app/data/weather_repository.dart';
@@ -258,10 +260,6 @@ void main() {
       find.widgetWithText(TextFormField, 'Hasło Wi-Fi'),
       'tajne123',
     );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Nazwa rośliny lub doniczki'),
-      'Monstera',
-    );
 
     final submitButton = find.text('Połącz i skonfiguruj');
     await tester.ensureVisible(submitButton);
@@ -271,6 +269,7 @@ void main() {
 
     expect(bleService.lastSsid, 'DomoweWiFi');
     expect(bleService.lastPassword, 'tajne123');
+    expect(deviceRepo.config.name, 'Stacja pogodowa 1');
     expect(find.text('Dzień dobry!'), findsOneWidget);
   });
 
@@ -339,6 +338,57 @@ void main() {
 
     expect(find.text('N3W9-8QK4'), findsOneWidget);
   });
+
+  testWidgets('opens intercom camera from hub and extends awake window', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({
+      'saved_devices': jsonEncode([
+        {
+          'device_id': 'SWGT-CAM1',
+          'name': 'Furtka',
+          'device_type': 'intercom_cam',
+        },
+      ]),
+    });
+
+    final intercomRepo = MockIntercomRepository();
+    await tester.pumpWidget(
+      WeatherStationApp(
+        repository: _FakeWeatherRepository(),
+        deviceRepository: _FakeDeviceRepository(),
+        intercomRepository: intercomRepo,
+        bleService: _FakeBleProvisioningService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Furtka'), findsOneWidget);
+    expect(find.text('Podgląd aktywny'), findsOneWidget);
+
+    await tester.tap(find.text('Furtka'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Przedłuż (+2 min)'), findsOneWidget);
+    expect(find.text('Podtrzymuj wybudzenie'), findsOneWidget);
+
+    await tester.tap(find.text('Przedłuż (+2 min)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Przedłużono wybudzenie o 2 minuty.'), findsOneWidget);
+
+    await tester.tap(find.text('Historia'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Dzwonek do drzwi'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
 
 class _FakeBleProvisioningService implements BleProvisioningService {
@@ -362,6 +412,9 @@ class _FakeBleProvisioningService implements BleProvisioningService {
 
   @override
   Future<void> stopScan() async {}
+
+  @override
+  String? get lastProvisionedDeviceType => 'plant_station';
 
   @override
   Future<List<DiscoveredWifiNetwork>> scanWifiOnDevice(
@@ -438,14 +491,17 @@ class _FakeDeviceRepository implements DeviceRepository {
   Future<DeviceConfig> connectDevice({
     required String deviceId,
     required String name,
+    String deviceType = 'plant_station',
   }) async {
     config = config.copyWith(
       name: name,
+      deviceType: deviceType,
       shareCode: config.shareCode ?? 'K7M4-9PX2',
     );
     return DeviceConfig(
       deviceId: deviceId,
       name: name,
+      deviceType: deviceType,
       shareCode: config.shareCode ?? 'K7M4-9PX2',
       autoWaterEnabled: false,
       moistureThreshold: 35,

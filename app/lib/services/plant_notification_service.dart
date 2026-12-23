@@ -12,8 +12,8 @@ class PlantNotificationService {
   static bool _initialized = false;
 
   static const _channelId = 'swgt_plant_alerts';
-  static const _channelName = 'Alerty Plant';
-  static const _channelDesc = 'Powiadomienia o warunkach i statusie stacji';
+  static const _channelName = 'Alerty SWGT Smart Home';
+  static const _channelDesc = 'Powiadomienia o warunkach i statusie urządzeń SWGT';
 
   static bool get isSupported =>
       !kIsWeb &&
@@ -27,7 +27,7 @@ class PlantNotificationService {
         '@mipmap/ic_launcher',
       );
       const windowsSettings = WindowsInitializationSettings(
-        appName: 'Plant',
+        appName: 'SWGT Smart Home',
         appUserModelId: 'Vmagic.SWGTPlant',
         guid: 'bca7ab5e-2231-4c25-a5e4-86c6c0667803',
       );
@@ -100,7 +100,7 @@ class PlantNotificationService {
     await showNotification(
       id: 1000,
       title: '$deviceName ($deviceId)',
-      body: 'Powiadomienia aplikacji Plant działają poprawnie.',
+      body: 'Powiadomienia aplikacji SWGT Smart Home działają poprawnie.',
     );
   }
 

@@ -4,6 +4,7 @@ abstract interface class DeviceRepository {
   Future<DeviceConfig> connectDevice({
     required String deviceId,
     required String name,
+    String deviceType = 'plant_station',
   });
 
   Future<DeviceConfig> joinByShareCode(String shareCode);

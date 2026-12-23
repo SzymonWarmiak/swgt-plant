@@ -36,7 +36,7 @@ static String escapeJsonBle(const String& input) {
 
 static String scanWifiNetworksCompactJson() {
     WiFi.mode(WIFI_STA);
-    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+    WiFi.setTxPower(WIFI_TX_POWER_LEVEL);
     WiFi.disconnect(false);
     delay(100);
 
@@ -237,7 +237,7 @@ bool runBleProvisioning(const String& deviceId, int maxAttempts, unsigned long t
         BLE_CHAR_INFO_UUID,
         BLECharacteristic::PROPERTY_READ
     );
-    String infoJson = "{\"device_id\":\"" + deviceId + "\",\"type\":\"plant_station\",\"fw\":\"1.1\"}";
+    String infoJson = "{\"device_id\":\"" + deviceId + "\",\"type\":\"" + String(SWGT_DEVICE_TYPE) + "\",\"fw\":\"1.1\"}";
     infoChar->setValue(std::string(infoJson.c_str()));
 
     BLECharacteristic* wifiChar = service->createCharacteristic(

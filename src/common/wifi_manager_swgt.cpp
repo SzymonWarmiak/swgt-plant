@@ -108,7 +108,7 @@ bool connectWiFiOnce(const String& ssid, const String& pass, unsigned long timeo
     wifiBlinker.attach(0.1, wifiTick);
 
     WiFi.mode(WIFI_STA);
-    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+    WiFi.setTxPower(WIFI_TX_POWER_LEVEL);
     WiFi.disconnect(false);
     delay(100);
 

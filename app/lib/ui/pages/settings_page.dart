@@ -321,7 +321,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         const SizedBox(height: 26),
-        const Center(child: Text('SWGT · Plant')),
+        const Center(child: Text('SWGT Smart Home')),
       ],
     );
   }

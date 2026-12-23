@@ -129,7 +129,7 @@ void dbgEmitWifiScan() {
     wifi_mode_t prevMode = WiFi.getMode();
     if (prevMode == WIFI_OFF) {
         WiFi.mode(WIFI_STA);
-        WiFi.setTxPower(WIFI_POWER_8_5dBm);
+        WiFi.setTxPower(WIFI_TX_POWER_LEVEL);
         delay(80);
     }
 
@@ -182,6 +182,7 @@ void dbgEmitBle(const char* status, const String& info, int attempt) {
     emitLine(j);
 }
 
+#ifndef SWGT_DEVICE_CAM
 void dbgEmitSensors(const SensorData& data) {
     String j = "{\"t\":\"sensors\",\"bmpOk\":" + String(data.bmpOk ? "true" : "false") +
                ",\"temp\":" + String(isnan(data.temperature) ? 0.0f : data.temperature, 2) +
@@ -200,6 +201,7 @@ void dbgEmitSensors(const SensorData& data) {
                ",\"ms\":" + String(millis()) + "}";
     emitLine(j);
 }
+#endif
 
 void dbgEmitCloud(const char* endpoint, const char* method, int httpCode, const String& txJson, const String& rxSummary) {
     String j = "{\"t\":\"cloud\",\"ep\":\"" + jsonEscape(String(endpoint)) +
@@ -211,6 +213,7 @@ void dbgEmitCloud(const char* endpoint, const char* method, int httpCode, const 
     emitLine(j);
 }
 
+#ifndef SWGT_DEVICE_CAM
 void dbgEmitConfig(const DeviceSettings& cfg) {
     String j = "{\"t\":\"cfg\",\"valid\":" + String(cfg.valid ? "true" : "false") +
                ",\"sleepMin\":" + String(cfg.sleepIntervalMin) +
@@ -233,6 +236,18 @@ void dbgEmitPump(bool active, int durationSec, const char* reason, bool waterOk)
                ",\"ms\":" + String(millis()) + "}";
     emitLine(j);
 }
+#else
+void dbgEmitCam(bool ok, int bytes, const char* status, const String& url, const String& localIp, int remSec) {
+    String j = "{\"t\":\"cam\",\"ok\":" + String(ok ? "true" : "false") +
+               ",\"bytes\":" + String(bytes) +
+               ",\"status\":\"" + jsonEscape(String(status ? status : "")) +
+               "\",\"url\":\"" + jsonEscape(url) +
+               "\",\"ip\":\"" + jsonEscape(localIp) +
+               "\",\"remSec\":" + String(remSec) +
+               ",\"ms\":" + String(millis()) + "}";
+    emitLine(j);
+}
+#endif
 
 void dbgEmitButtons(bool sw1, bool sw2, const char* action) {
     String j = "{\"t\":\"btn\",\"sw1\":" + String(sw1 ? "true" : "false") +
